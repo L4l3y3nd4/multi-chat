@@ -1955,6 +1955,36 @@ private slots:
 		tiktok::parseFetchResult(QByteArray("\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff", 11));
 	}
 
+	void tiktokFollow()
+	{
+		using tiktok::ProtoWriter;
+		const QByteArray user = ProtoWriter().bytes(3, "Ana 🌸").bytes(38, "ana.tok").data();
+		auto details = [](const char *displayType) {
+			return ProtoWriter().bytes(8, ProtoWriter().bytes(1, displayType).data()).data();
+		};
+		auto social = [](const QByteArray &payload) { return tiktok::Event{"WebcastSocialMessage", payload}; };
+
+		QJsonObject f = tiktok::toMessage(
+			social(ProtoWriter().bytes(1, details("pm_mt_msg_viewer_follow")).bytes(2, user).data()), "@canal");
+		QCOMPARE(f["kind"].toString(), QString("highlight"));
+		QCOMPARE(f["systemKey"].toString(), QString("Event.Follow"));
+		QCOMPARE(f["system"].toString(), QString::fromUtf8("Ana 🌸 followed you"));
+		QCOMPARE(f["authorId"].toString(), QString("ana.tok"));
+
+		// Sin displayType: acción 1 = seguir.
+		QCOMPARE(tiktok::toMessage(social(ProtoWriter().bytes(2, user).varint(4, 1).data()), "@canal")["systemKey"]
+				 .toString(),
+			 QString("Event.Follow"));
+		// Compartir no se anuncia.
+		QVERIFY(tiktok::toMessage(
+				social(ProtoWriter().bytes(1, details("pm_mt_msg_viewer_share")).bytes(2, user).varint(4, 3).data()),
+				"@canal")
+				.isEmpty());
+		QVERIFY(tiktok::toMessage(social(ProtoWriter().bytes(2, user).varint(4, 3).data()), "@canal").isEmpty());
+		// Sin usuario no hay nada que leer.
+		QVERIFY(tiktok::toMessage(social(ProtoWriter().varint(4, 1).data()), "@canal").isEmpty());
+	}
+
 	void tiktokRoom()
 	{
 		QString room;
