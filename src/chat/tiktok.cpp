@@ -6,6 +6,7 @@
 
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSet>
 #include <QUrl>
 
 #include <condition_variable>
@@ -241,6 +242,48 @@ QJsonObject giftMessage(QByteArrayView data, const QString &channel)
 	return makeMessage("tiktok", channel, authorName(user), QJsonArray(), o);
 }
 
+// WebcastSocialMessage: 1 = event (8 = detalles, 1 = displayType), 2 = usuario, 4 = acción.
+// Trae seguidores y compartidos; solo nos quedamos con los seguidores
+// (acción 1, o un displayType como "pm_mt_msg_viewer_follow").
+QJsonObject socialMessage(QByteArrayView data, const QString &channel)
+{
+	User user;
+	QString displayType;
+	quint64 action = 0;
+	Proto p(data);
+	while (p.next()) {
+		switch (p.field()) {
+		case 1: {
+			Proto e(p.bytes());
+			while (e.next()) {
+				if (e.field() != 8)
+					continue;
+				Proto d(e.bytes());
+				while (d.next())
+					if (d.field() == 1)
+						displayType = d.string();
+			}
+			break;
+		}
+		case 2:
+			user = parseUser(p.bytes());
+			break;
+		case 4:
+			action = p.varint();
+			break;
+		}
+	}
+	const bool follow = displayType.isEmpty() ? action == 1
+						  : displayType.contains(QStringLiteral("follow"), Qt::CaseInsensitive);
+	if (!follow || (user.nickname.isEmpty() && user.handle.isEmpty()))
+		return {};
+	MessageOptions o;
+	o.kind = "highlight";
+	o.authorId = user.handle;
+	o.systemText = Text{"Event.Follow", {authorName(user)}};
+	return makeMessage("tiktok", channel, authorName(user), QJsonArray(), o);
+}
+
 } // namespace
 
 QJsonObject toMessage(const Event &event, const QString &channel)
@@ -249,6 +292,8 @@ QJsonObject toMessage(const Event &event, const QString &channel)
 		return chatMessage(event.payload, channel);
 	if (event.method == "WebcastGiftMessage")
 		return giftMessage(event.payload, channel);
+	if (event.method == "WebcastSocialMessage")
+		return socialMessage(event.payload, channel);
 	return {};
 }
 
@@ -433,6 +478,8 @@ protected:
 
 		bool connected = false;
 		std::string raw;
+		// Quien sigue, deja de seguir y vuelve a seguir no debe anunciarse cada vez.
+		QSet<QString> followed;
 		while (!stopped()) {
 			if (ws->receive(raw) == net::WebSocket::Result::Closed) {
 				if (stopped())
@@ -477,8 +524,16 @@ protected:
 				if (e.method == "WebcastControlMessage" && streamEnded(e.payload))
 					throw ChatError(Text{"Error.LiveEnded", {}});
 				QJsonObject m = toMessage(e, source_.channel);
-				if (!m.isEmpty())
-					post_(m);
+				if (m.isEmpty())
+					continue;
+				if (m.value(QStringLiteral("systemKey")).toString() == QLatin1String("Event.Follow")) {
+					const QString who = m.value(QStringLiteral("authorId")).toString() + QLatin1Char('|') +
+							    m.value(QStringLiteral("author")).toString();
+					if (followed.contains(who))
+						continue;
+					followed.insert(who);
+				}
+				post_(m);
 			}
 		}
 	}
