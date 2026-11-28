@@ -310,7 +310,7 @@ TokenInfo parseValidate(const QJsonObject &response)
 	t.clientId = response.value("client_id").toString();
 	t.userId = response.value("user_id").toString();
 	t.login = response.value("login").toString();
-	for (const QJsonValue &v : response.value("scopes").toArray())
+	for (const QJsonValue v : response.value("scopes").toArray())
 		t.scopes << v.toString();
 	return t;
 }
