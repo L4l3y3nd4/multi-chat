@@ -22,8 +22,8 @@
 
 namespace {
 
-const char *const kLatestRelease = "https://api.github.com/repos/alejox/multi-chat/releases/latest";
-const char *const kReleasesPage = "https://github.com/alejox/multi-chat/releases/latest";
+const char *const kLatestRelease = "https://api.github.com/repos/L4l3y3nd4/multi-chat/releases/latest";
+const char *const kReleasesPage = "https://github.com/L4l3y3nd4/multi-chat/releases/latest";
 
 #if defined(_WIN32)
 const char *const kAssetSuffix = "-windows-x64.zip";

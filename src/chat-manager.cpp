@@ -142,6 +142,22 @@ void ChatManager::setTestMessages(bool on)
 	emit testMessagesChanged(on);
 }
 
+void ChatManager::setTwitchToken(const QString &token)
+{
+	const QString clean = token.trimmed();
+	if (clean == twitchToken())
+		return;
+	if (clean.isEmpty())
+		config_.remove("twitchToken");
+	else
+		config_.insert("twitchToken", clean);
+	save();
+	for (auto &s : sources_)
+		if (s->info.platform == "twitch" && s->connector)
+			disconnectSource(*s);
+	tick();
+}
+
 void ChatManager::adoptLegacyPreview(bool legacyPreview)
 {
 	QMetaObject::invokeMethod(
@@ -432,7 +448,10 @@ void ChatManager::connectSource(Source &s)
 
 	s.status = "connecting";
 	s.detail.clear();
-	s.connector = env_.createConnector(s.info, post, report);
+	chat::SourceInfo info = s.info;
+	if (info.platform == "twitch")
+		info.token = twitchToken();
+	s.connector = env_.createConnector(info, post, report);
 	s.connector->start();
 }
 

@@ -284,6 +284,56 @@ QJsonObject socialMessage(QByteArrayView data, const QString &channel)
 	return makeMessage("tiktok", channel, authorName(user), QJsonArray(), o);
 }
 
+// WebcastSubNotifyMessage (suscripción de TikTok): 2 = usuario, 4 = meses.
+QJsonObject subNotifyMessage(QByteArrayView data, const QString &channel)
+{
+	User user;
+	quint64 months = 0;
+	Proto p(data);
+	while (p.next()) {
+		if (p.field() == 2)
+			user = parseUser(p.bytes());
+		else if (p.field() == 4)
+			months = p.varint();
+	}
+	if (user.nickname.isEmpty() && user.handle.isEmpty())
+		return {};
+	MessageOptions o;
+	o.kind = "highlight";
+	o.authorId = user.handle;
+	o.systemText = months > 1 ? Text{"Event.SubMonths", {authorName(user), QString::number(months)}}
+				  : Text{"Event.Sub", {authorName(user)}};
+	return makeMessage("tiktok", channel, authorName(user), QJsonArray(), o);
+}
+
+// WebcastEnvelopeMessage (cofre de monedas): 2 = envelopeInfo (4 = quien lo envía, 5 = diamantes).
+QJsonObject envelopeMessage(QByteArrayView data, const QString &channel)
+{
+	QString sender;
+	quint64 diamonds = 0;
+	Proto p(data);
+	while (p.next()) {
+		if (p.field() != 2)
+			continue;
+		Proto info(p.bytes());
+		while (info.next()) {
+			if (info.field() == 4 && info.bytes().size() > 0)
+				sender = info.string();
+			else if (info.field() == 5)
+				diamonds = info.varint();
+		}
+	}
+	// Por si el campo 4 no es texto en otra versión del protocolo.
+	if (sender.contains(QChar::ReplacementCharacter) || sender.size() > 64)
+		sender.clear();
+	MessageOptions o;
+	o.kind = "highlight";
+	if (diamonds > 0)
+		o.amount = QStringLiteral("%1 💎").arg(diamonds);
+	o.systemText = sender.isEmpty() ? Text{"Event.ChestUnnamed", {}} : Text{"Event.Chest", {sender}};
+	return makeMessage("tiktok", channel, sender.isEmpty() ? QStringLiteral("TikTok") : sender, QJsonArray(), o);
+}
+
 } // namespace
 
 QJsonObject toMessage(const Event &event, const QString &channel)
@@ -294,6 +344,10 @@ QJsonObject toMessage(const Event &event, const QString &channel)
 		return giftMessage(event.payload, channel);
 	if (event.method == "WebcastSocialMessage")
 		return socialMessage(event.payload, channel);
+	if (event.method == "WebcastSubNotifyMessage")
+		return subNotifyMessage(event.payload, channel);
+	if (event.method == "WebcastEnvelopeMessage")
+		return envelopeMessage(event.payload, channel);
 	return {};
 }
 

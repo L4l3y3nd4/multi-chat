@@ -1,10 +1,19 @@
-// Twitch: IRC sobre WebSocket, anónimo y de solo lectura.
+// Twitch: IRC sobre WebSocket, anónimo y de solo lectura (chat, bits, suscripciones, regalos, raids).
+// Con un token OAuth del streamer, además EventSub para seguidores y canjes de puntos, que el IRC
+// anónimo no recibe.
 
 #include "platforms.hpp"
 #include "message.hpp"
 
 #include <QJsonDocument>
 #include <QRandomGenerator>
+#include <QSet>
+#include <QUrl>
+
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 #include <algorithm>
 #include <tuple>
@@ -167,16 +176,61 @@ QJsonObject toMessage(const IrcMessage &msg, const QString &channel)
 			o.action = true;
 		}
 		const QString bits = msg.tags.value("bits");
+		const QString msgId = msg.tags.value("msg-id");
 		if (!bits.isEmpty()) {
+			// Bits: con línea de sistema para que también se lean en voz alta.
 			o.kind = "highlight";
 			o.amount = bits + " bits";
+			o.systemText = Text{"Event.Bits", {author, bits}};
+		} else if (!msg.tags.value("custom-reward-id").isEmpty()) {
+			// Canje de puntos con texto. El IRC no dice el nombre de la recompensa (EventSub sí).
+			o.kind = "highlight";
+			o.systemText = Text{"Event.RewardUnnamed", {author, QString()}};
+		} else if (msgId == "highlighted-message") {
+			o.kind = "highlight";
+			o.systemText = Text{"Event.Highlighted", {author}};
+		} else if (msgId == "gigantified-emote-message") {
+			o.kind = "highlight";
+			o.systemText = Text{"Event.Gigantified", {author}};
 		}
 		return makeMessage("twitch", channel, author, splitEmotes(body, msg.tags.value("emotes")), o);
 	}
 	if (msg.command == "USERNOTICE") {
 		const QString body = msg.params.size() > 1 ? msg.params.last() : QString();
+		const QString msgId = msg.tags.value("msg-id");
+		// Cada regalo de una tanda (submysterygift) llega también suelto: basta con el aviso de la tanda.
+		if ((msgId == "subgift" || msgId == "anonsubgift") &&
+		    !msg.tags.value("msg-param-community-gift-id").isEmpty())
+			return {};
 		o.kind = "highlight";
 		o.system = msg.tags.value("system-msg");
+		const bool anonymous = msg.tags.value("login") == "ananonymousgifter" || msgId == "anonsubgift" ||
+				       msgId == "anonsubmysterygift";
+		const int months = msg.tags.value("msg-param-cumulative-months").toInt();
+		const QString recipient = msg.tags.value("msg-param-recipient-display-name");
+		const int giftCount = msg.tags.value("msg-param-mass-gift-count").toInt();
+		const QString raider = msg.tags.value("msg-param-displayName");
+		const QString viewers = msg.tags.value("msg-param-viewerCount");
+		if ((msgId == "sub" || msgId == "resub") && months > 0) {
+			o.systemText = months > 1 ? Text{"Event.SubMonths", {author, QString::number(months)}}
+						  : Text{"Event.Sub", {author}};
+		} else if ((msgId == "subgift" || msgId == "anonsubgift") && !recipient.isEmpty()) {
+			o.systemText = anonymous ? Text{"Event.GiftSubAnonymousTo", {recipient}}
+						 : Text{"Event.GiftSubTo", {author, recipient}};
+		} else if ((msgId == "submysterygift" || msgId == "anonsubmysterygift") && giftCount > 0) {
+			if (anonymous)
+				o.systemText = giftCount == 1
+						       ? Text{"Event.GiftSubAnonymous", {}}
+						       : Text{"Event.GiftSubsAnonymous", {QString::number(giftCount)}};
+			else
+				o.systemText = giftCount == 1
+						       ? Text{"Event.GiftSub", {author}}
+						       : Text{"Event.GiftSubs", {author, QString::number(giftCount)}};
+		} else if (msgId == "raid" && !viewers.isEmpty()) {
+			const QString who = raider.isEmpty() ? author : raider;
+			o.systemText = viewers == "1" ? Text{"Event.RaidOne", {who}}
+						      : Text{"Event.Raid", {who, viewers}};
+		}
 		return makeMessage("twitch", channel, author,
 				   body.isEmpty() ? QJsonArray() : splitEmotes(body, msg.tags.value("emotes")), o);
 	}
@@ -197,6 +251,68 @@ QJsonObject toDeletion(const IrcMessage &msg)
 		return deleteAuthor("twitch", msg.tags.value("target-user-id"), msg.params.last());
 	}
 	return {};
+}
+
+QJsonObject eventSubMessage(const QJsonObject &message, const QString &channel)
+{
+	const QJsonObject metadata = message.value("metadata").toObject();
+	if (metadata.value("message_type").toString() != "notification")
+		return {};
+	const QJsonObject payload = message.value("payload").toObject();
+	const QString type = payload.value("subscription").toObject().value("type").toString();
+	const QJsonObject event = payload.value("event").toObject();
+	QString author = event.value("user_name").toString();
+	if (author.isEmpty())
+		author = event.value("user_login").toString();
+	if (author.isEmpty())
+		return {};
+
+	MessageOptions o;
+	o.kind = "highlight";
+	o.authorId = event.value("user_id").toString();
+	o.id = event.value("id").toString();
+	if (o.id.isEmpty())
+		o.id = metadata.value("message_id").toString();
+	QJsonArray parts;
+
+	if (type == "channel.follow") {
+		o.systemText = Text{"Event.Follow", {author}};
+	} else if (type == "channel.channel_points_custom_reward_redemption.add") {
+		const QJsonObject reward = event.value("reward").toObject();
+		const QString title = reward.value("title").toString();
+		const int cost = reward.value("cost").toInt();
+		o.systemText = title.isEmpty() ? Text{"Event.RewardUnnamed", {author, QString()}}
+					       : Text{"Event.Reward", {author, QString(), title}};
+		if (cost > 0)
+			o.amount = QString::number(cost) + " pts";
+		const QString input = event.value("user_input").toString().trimmed();
+		if (!input.isEmpty())
+			parts.append(textPart(input));
+	} else if (type == "channel.channel_points_automatic_reward_redemption.add") {
+		// Las automáticas con mensaje (destacar, emote gigante, saltar modo sub) ya llegan por IRC.
+		const QJsonObject reward = event.value("reward").toObject();
+		const QString kind = reward.value("type").toString();
+		if (!kind.contains("emote_unlock"))
+			return {};
+		o.systemText = Text{"Event.EmoteUnlock", {author}};
+		const int cost = reward.value("channel_points").toInt(reward.value("cost").toInt());
+		if (cost > 0)
+			o.amount = QString::number(cost) + " pts";
+	} else {
+		return {};
+	}
+	return makeMessage("twitch", channel, author, parts, o);
+}
+
+TokenInfo parseValidate(const QJsonObject &response)
+{
+	TokenInfo t;
+	t.clientId = response.value("client_id").toString();
+	t.userId = response.value("user_id").toString();
+	t.login = response.value("login").toString();
+	for (const QJsonValue &v : response.value("scopes").toArray())
+		t.scopes << v.toString();
+	return t;
 }
 
 LiveResult checkLive(const QString &channel)
@@ -260,11 +376,20 @@ protected:
 	void session() override
 	{
 		const QString chan = source_.channel.toLower();
+		{
+			std::lock_guard<std::mutex> lock(noteMutex_);
+			ircConnected_ = false;
+		}
 		auto ws = openSocket(kIrcUrl);
 		ws->send("CAP REQ :twitch.tv/tags twitch.tv/commands");
 		ws->send("PASS SCHMOOPIIE");
 		ws->send("NICK justinfan" + std::to_string(QRandomGenerator::global()->bounded(10000, 99999)));
 		ws->send("JOIN #" + chan.toStdString());
+
+		// Seguidores y canjes: solo con token. Vive lo que dura esta sesión del IRC.
+		std::unique_ptr<EventSub> events;
+		if (!source_.token.trimmed().isEmpty())
+			events = std::make_unique<EventSub>(this, chan);
 
 		std::string data;
 		while (!stopped()) {
@@ -279,7 +404,11 @@ protected:
 					ws->send("PONG :" + (msg.params.isEmpty() ? std::string("tmi.twitch.tv")
 										  : msg.params.last().toStdString()));
 				} else if (msg.command == "ROOMSTATE" || msg.command == "366") {
-					report_("connected", Text());
+					{
+						std::lock_guard<std::mutex> lock(noteMutex_);
+						ircConnected_ = true;
+					}
+					reportConnected();
 				} else if (msg.command == "RECONNECT") {
 					throw ChatError(Text{"Error.Reconnect", {"Twitch"}});
 				} else if (msg.command == "NOTICE" &&
@@ -290,6 +419,10 @@ protected:
 					if (!d.isEmpty())
 						post_(d);
 				} else {
+					// Con EventSub activo, el canje con texto llega por ahí con el nombre de la recompensa.
+					if (msg.command == "PRIVMSG" && rewardsByEventSub_ &&
+					    !msg.tags.value("custom-reward-id").isEmpty())
+						continue;
 					QJsonObject m = toMessage(msg, chan);
 					if (!m.isEmpty())
 						post_(m);
@@ -297,6 +430,247 @@ protected:
 			}
 		}
 	}
+
+private:
+	// "connected", con el aviso de EventSub como detalle si algo falló (el chat sigue funcionando).
+	void reportConnected()
+	{
+		Text note;
+		{
+			std::lock_guard<std::mutex> lock(noteMutex_);
+			if (!ircConnected_)
+				return;
+			note = eventsNote_;
+		}
+		report_("connected", note);
+	}
+	void setEventsNote(const Text &note)
+	{
+		{
+			std::lock_guard<std::mutex> lock(noteMutex_);
+			eventsNote_ = note;
+		}
+		reportConnected();
+	}
+
+	// EventSub por WebSocket: https://dev.twitch.tv/docs/eventsub/handling-websocket-events
+	class EventSub {
+	public:
+		EventSub(TwitchConnector *owner, QString channel)
+			: owner_(owner),
+			  channel_(std::move(channel)),
+			  thread_([this] { run(); })
+		{
+		}
+		~EventSub()
+		{
+			{
+				std::lock_guard<std::mutex> lock(mutex_);
+				done_ = true;
+			}
+			cv_.notify_all();
+			closeSocket();
+			thread_.join();
+			owner_->rewardsByEventSub_ = false;
+		}
+
+	private:
+		bool finished() const { return done_ || owner_->stopped(); }
+		bool sleep(int ms)
+		{
+			std::unique_lock<std::mutex> lock(mutex_);
+			cv_.wait_for(lock, std::chrono::milliseconds(ms), [this] { return finished(); });
+			return finished();
+		}
+		void closeSocket()
+		{
+			std::shared_ptr<net::WebSocket> ws;
+			{
+				std::lock_guard<std::mutex> lock(mutex_);
+				ws.swap(ws_);
+			}
+			if (ws)
+				ws->close();
+		}
+		std::shared_ptr<net::WebSocket> open(const std::string &url)
+		{
+			std::string error;
+			auto ws = net::connectWebSocket(url, {}, error);
+			if (!ws)
+				return nullptr;
+			std::lock_guard<std::mutex> lock(mutex_);
+			if (done_) {
+				ws->close();
+				return nullptr;
+			}
+			ws_ = ws;
+			return ws;
+		}
+		net::Headers helixHeaders() const
+		{
+			return {{"Client-Id", token_.clientId.toStdString()},
+				{"Authorization", "Bearer " + bearer_.toStdString()}};
+		}
+
+		// Valida el token y busca el id del canal. false = no se puede seguir (aviso ya puesto).
+		bool prepare()
+		{
+			bearer_ = owner_->source_.token.trimmed();
+			if (bearer_.startsWith("oauth:", Qt::CaseInsensitive))
+				bearer_ = bearer_.mid(6);
+			net::Response res = net::get("https://id.twitch.tv/oauth2/validate",
+						     {{"Authorization", "OAuth " + bearer_.toStdString()}});
+			if (res.status == 401) {
+				owner_->setEventsNote(Text{"Detail.TwitchTokenInvalid", {}});
+				return false;
+			}
+			if (!res.ok())
+				return false;
+			token_ = parseValidate(QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object());
+			if (token_.clientId.isEmpty() || token_.userId.isEmpty())
+				return false;
+			res = net::get("https://api.twitch.tv/helix/users?login=" +
+					       QUrl::toPercentEncoding(channel_).toStdString(),
+				       helixHeaders());
+			if (!res.ok())
+				return false;
+			broadcasterId_ =
+				parseJson(res.body).value("data").toArray().at(0).toObject().value("id").toString();
+			return !broadcasterId_.isEmpty();
+		}
+
+		// Suscribe lo que el token permite y deja un aviso con los permisos que faltan.
+		void subscribe(const QString &sessionId)
+		{
+			struct Sub {
+				const char *type, *version, *scope;
+				bool needsBroadcaster;
+			};
+			const Sub subs[] = {
+				{"channel.follow", "2", "moderator:read:followers", false},
+				{"channel.channel_points_custom_reward_redemption.add", "1", "channel:read:redemptions",
+				 true},
+				{"channel.channel_points_automatic_reward_redemption.add", "2",
+				 "channel:read:redemptions", true},
+			};
+			QStringList missing;
+			bool rewards = false;
+			for (const Sub &sub : subs) {
+				if (!token_.scopes.contains(sub.scope) ||
+				    (sub.needsBroadcaster && token_.userId != broadcasterId_)) {
+					if (!missing.contains(sub.scope))
+						missing << sub.scope;
+					continue;
+				}
+				QJsonObject condition{{"broadcaster_user_id", broadcasterId_}};
+				if (QString(sub.type) == "channel.follow")
+					condition.insert("moderator_user_id", token_.userId);
+				const QJsonObject body{
+					{"type", sub.type},
+					{"version", sub.version},
+					{"condition", condition},
+					{"transport", QJsonObject{{"method", "websocket"}, {"session_id", sessionId}}}};
+				net::Response res =
+					net::postJson("https://api.twitch.tv/helix/eventsub/subscriptions",
+						      QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString(),
+						      helixHeaders());
+				if (res.ok() || res.status == 409) {
+					if (sub.needsBroadcaster)
+						rewards = true;
+				} else if (!missing.contains(sub.scope)) {
+					missing << sub.scope;
+				}
+			}
+			owner_->rewardsByEventSub_ = rewards;
+			owner_->setEventsNote(
+				missing.isEmpty() ? Text() : Text{"Detail.TwitchTokenScopes", {missing.join(", ")}});
+		}
+
+		static QJsonObject parseJson(const std::string &body)
+		{
+			return QJsonDocument::fromJson(QByteArray::fromStdString(body)).object();
+		}
+
+		void run()
+		{
+			int backoff = 5000;
+			while (!finished()) {
+				if (!prepare()) {
+					// Token mal o sin red: reintentar más tarde sin molestar al chat.
+					if (sleep(10 * 60 * 1000))
+						return;
+					continue;
+				}
+				std::string url = "wss://eventsub.wss.twitch.tv/ws?keepalive_timeout_seconds=30";
+				bool subscribed = false;
+				auto ws = open(url);
+				while (ws && !finished()) {
+					std::string raw;
+					if (ws->receive(raw) == net::WebSocket::Result::Closed)
+						break;
+					const QJsonObject m = parseJson(raw);
+					const QString type =
+						m.value("metadata").toObject().value("message_type").toString();
+					if (type == "session_welcome") {
+						backoff = 5000;
+						if (!subscribed) {
+							subscribe(m.value("payload")
+									  .toObject()
+									  .value("session")
+									  .toObject()
+									  .value("id")
+									  .toString());
+							subscribed = true;
+						}
+					} else if (type == "session_reconnect") {
+						// Las suscripciones pasan solas a la nueva conexión.
+						url = m.value("payload")
+							      .toObject()
+							      .value("session")
+							      .toObject()
+							      .value("reconnect_url")
+							      .toString()
+							      .toStdString();
+						auto next = open(url);
+						ws->close();
+						ws = next;
+					} else if (type == "notification") {
+						const QString id =
+							m.value("metadata").toObject().value("message_id").toString();
+						if (seen_.contains(id))
+							continue;
+						if (seen_.size() > 500)
+							seen_.clear();
+						seen_.insert(id);
+						QJsonObject msg = eventSubMessage(m, channel_);
+						if (!msg.isEmpty())
+							owner_->post_(msg);
+					}
+				}
+				closeSocket();
+				owner_->rewardsByEventSub_ = false;
+				if (sleep(backoff))
+					return;
+				backoff = std::min(backoff * 2, 120000);
+			}
+		}
+
+		TwitchConnector *owner_;
+		QString channel_;
+		QString bearer_, broadcasterId_;
+		TokenInfo token_;
+		QSet<QString> seen_;
+		std::mutex mutex_;
+		std::condition_variable cv_;
+		bool done_ = false;
+		std::shared_ptr<net::WebSocket> ws_;
+		std::thread thread_; // el último: arranca cuando lo demás ya existe
+	};
+
+	std::mutex noteMutex_;
+	bool ircConnected_ = false;
+	Text eventsNote_;
+	std::atomic<bool> rewardsByEventSub_{false};
 };
 
 std::shared_ptr<Connector> create(const SourceInfo &s, Connector::PostFn post, Connector::ReportFn report)

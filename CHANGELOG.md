@@ -3,6 +3,22 @@
 Each `## <version>` section becomes the description of that release, and the plugin's updater shows
 its items before installing (the Spanish ones when OBS is in Spanish, the English ones otherwise).
 
+## 2.4.4.1
+
+### Español
+
+- **Fork de L4l3y3nd4:** el actualizador busca las versiones en este fork, así que actualizar ya no borra los cambios propios.
+- **TikTok:** avisa y lee en voz alta los nuevos seguidores, las suscripciones y los cofres, además de todos los regalos.
+- **Twitch:** bits, suscripciones, resuscripciones, suscripciones regaladas (una sola línea por tanda) y raids con su aviso traducido y leído en voz alta.
+- **Twitch, con token (Ajustes → Canales):** seguidores y todos los canjes de puntos del canal, con el nombre de la recompensa.
+
+### English
+
+- **L4l3y3nd4 fork:** the updater looks for releases in this fork, so updating no longer wipes the custom changes.
+- **TikTok:** announces and reads aloud new followers, subscriptions and treasure chests, besides every gift.
+- **Twitch:** bits, subs, resubs, gifted subs (one line per batch) and raids with a translated line that is read aloud.
+- **Twitch, with a token (Settings → Channels):** followers and every channel points redemption, with the reward name.
+
 ## 2.4.4
 
 ### Español

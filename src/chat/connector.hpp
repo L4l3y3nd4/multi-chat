@@ -25,6 +25,7 @@ struct SourceInfo {
 	QString channel;         // micanal · @micanal · id del vídeo
 	QString extra;           // Kick: id del chatroom · YouTube: id del directo
 	bool videoFixed = false; // YouTube: el usuario indicó un directo concreto
+	QString token;           // Twitch: token OAuth opcional (seguidores y canjes por EventSub)
 };
 
 // Throw this inside session() to report an error to the user. what() is the English text; the

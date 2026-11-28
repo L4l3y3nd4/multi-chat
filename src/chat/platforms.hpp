@@ -129,6 +129,15 @@ LiveResult checkLive(const QString &channel);
 // En la respuesta de GQL a {user{displayName profileImageURL}}.
 Profile profileFromGql(const QJsonObject &response);
 Profile fetchProfile(const QString &channel);
+// EventSub: a "notification" message (channel.follow, channel points redemptions) as a chat
+// message; empty for anything else.
+QJsonObject eventSubMessage(const QJsonObject &message, const QString &channel);
+// Respuesta de https://id.twitch.tv/oauth2/validate.
+struct TokenInfo {
+	QString clientId, userId, login;
+	QStringList scopes;
+};
+TokenInfo parseValidate(const QJsonObject &response);
 std::shared_ptr<Connector> create(const SourceInfo &source, Connector::PostFn post, Connector::ReportFn report);
 } // namespace twitch
 

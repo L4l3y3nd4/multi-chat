@@ -1521,6 +1521,104 @@ private slots:
 		QVERIFY(twitch::toMessage(twitch::parseIrc(":tmi.twitch.tv 366 justinfan #c :End"), "c").isEmpty());
 	}
 
+	void twitchEvents()
+	{
+		auto irc = [](const char *line) {
+			return twitch::toMessage(twitch::parseIrc(line), "c");
+		};
+		QJsonObject bits = irc("@bits=100;display-name=Ana :ana!ana@ana PRIVMSG #c :Cheer100 hola");
+		QCOMPARE(bits["kind"].toString(), QString("highlight"));
+		QCOMPARE(bits["amount"].toString(), QString("100 bits"));
+		QCOMPARE(bits["system"].toString(), QString("Ana cheered 100 bits"));
+
+		QJsonObject reward = irc("@custom-reward-id=r1;display-name=Ana :ana!ana@ana PRIVMSG #c :pon esta");
+		QCOMPARE(reward["system"].toString(), QString("Ana redeemed a reward"));
+		QCOMPARE(irc("@msg-id=highlighted-message;display-name=Ana :ana!ana@ana PRIVMSG #c :mira")["system"]
+				 .toString(),
+			 QString("Ana highlighted their message"));
+
+		QCOMPARE(irc("@display-name=Fan;msg-id=resub;msg-param-cumulative-months=5;system-msg=x "
+			     ":tmi.twitch.tv USERNOTICE #c")["system"]
+				 .toString(),
+			 QString("Fan subscribed for 5 months"));
+		QCOMPARE(irc("@display-name=Fan;msg-id=sub;msg-param-cumulative-months=1;system-msg=x "
+			     ":tmi.twitch.tv USERNOTICE #c")["system"]
+				 .toString(),
+			 QString("Fan subscribed"));
+		QCOMPARE(irc("@display-name=Fan;msg-id=subgift;msg-param-recipient-display-name=Bo;system-msg=x "
+			     ":tmi.twitch.tv USERNOTICE #c")["system"]
+				 .toString(),
+			 QString("Fan gifted a sub to Bo"));
+		// Los regalos sueltos de una tanda no se repiten.
+		QVERIFY(irc("@display-name=Fan;msg-id=subgift;msg-param-community-gift-id=9;"
+			    "msg-param-recipient-display-name=Bo :tmi.twitch.tv USERNOTICE #c")
+				.isEmpty());
+		QCOMPARE(irc("@display-name=Fan;msg-id=submysterygift;msg-param-mass-gift-count=5;system-msg=x "
+			     ":tmi.twitch.tv USERNOTICE #c")["system"]
+				 .toString(),
+			 QString("Fan gifted 5 subs"));
+		QCOMPARE(irc("@login=ananonymousgifter;display-name=AnAnonymousGifter;msg-id=submysterygift;"
+			     "msg-param-mass-gift-count=3;system-msg=x :tmi.twitch.tv USERNOTICE #c")["system"]
+				 .toString(),
+			 QString("Anonymous gifted 3 subs"));
+		QCOMPARE(irc("@display-name=Raider;msg-id=raid;msg-param-displayName=Raider;msg-param-viewerCount=42;"
+			     "system-msg=x :tmi.twitch.tv USERNOTICE #c")["system"]
+				 .toString(),
+			 QString("Raider is raiding with 42 viewers"));
+	}
+
+	void twitchEventSub()
+	{
+		auto notification = [](const char *type, const QJsonObject &event) {
+			return QJsonObject{
+				{"metadata", QJsonObject{{"message_type", "notification"}, {"message_id", "m1"}}},
+				{"payload",
+				 QJsonObject{{"subscription", QJsonObject{{"type", type}}}, {"event", event}}}};
+		};
+		QJsonObject follow = twitch::eventSubMessage(
+			notification("channel.follow", {{"user_id", "7"}, {"user_name", "Ana"}, {"user_login", "ana"}}),
+			"c");
+		QCOMPARE(follow["system"].toString(), QString("Ana followed you"));
+		QCOMPARE(follow["authorId"].toString(), QString("7"));
+
+		QJsonObject redeem = twitch::eventSubMessage(
+			notification("channel.channel_points_custom_reward_redemption.add",
+				     {{"id", "r1"},
+				      {"user_name", "Bo"},
+				      {"user_input", "hola"},
+				      {"reward", QJsonObject{{"title", "Hidratarse"}, {"cost", 500}}}}),
+			"c");
+		QCOMPARE(redeem["system"].toString(), QString("Bo redeemed Hidratarse"));
+		QCOMPARE(redeem["amount"].toString(), QString("500 pts"));
+		QCOMPARE(redeem["parts"].toArray().at(0).toObject()["text"].toString(), QString("hola"));
+
+		QJsonObject unlock = twitch::eventSubMessage(
+			notification("channel.channel_points_automatic_reward_redemption.add",
+				     {{"user_name", "Cy"},
+				      {"reward",
+				       QJsonObject{{"type", "random_sub_emote_unlock"}, {"channel_points", 240}}}}),
+			"c");
+		QCOMPARE(unlock["system"].toString(), QString("Cy unlocked an emote"));
+		// Destacar mensaje ya llega por IRC.
+		QVERIFY(twitch::eventSubMessage(
+				notification("channel.channel_points_automatic_reward_redemption.add",
+					     {{"user_name", "Cy"},
+					      {"reward", QJsonObject{{"type", "send_highlighted_message"}}}}),
+				"c")
+				.isEmpty());
+		QVERIFY(twitch::eventSubMessage(
+				QJsonObject{{"metadata", QJsonObject{{"message_type", "session_keepalive"}}}}, "c")
+				.isEmpty());
+
+		twitch::TokenInfo t = twitch::parseValidate(
+			QJsonObject{{"client_id", "abc"},
+				    {"user_id", "7"},
+				    {"login", "ana"},
+				    {"scopes", QJsonArray{"moderator:read:followers", "channel:read:redemptions"}}});
+		QCOMPARE(t.clientId, QString("abc"));
+		QVERIFY(t.scopes.contains("channel:read:redemptions"));
+	}
+
 	void twitchModeration()
 	{
 		// CLEARMSG: one message by the IRC id that PRIVMSG stored as the message id.
@@ -1997,6 +2095,29 @@ private slots:
 		QVERIFY(tiktok::toMessage(social(ProtoWriter().bytes(2, user).varint(4, 3).data()), "@canal").isEmpty());
 		// Sin usuario no hay nada que leer.
 		QVERIFY(tiktok::toMessage(social(ProtoWriter().varint(4, 1).data()), "@canal").isEmpty());
+	}
+
+	void tiktokSubAndChest()
+	{
+		using tiktok::ProtoWriter;
+		const QByteArray user = ProtoWriter().bytes(3, "Ana").bytes(38, "ana.tok").data();
+		QJsonObject sub = tiktok::toMessage(tiktok::Event{"WebcastSubNotifyMessage",
+								  ProtoWriter().bytes(2, user).varint(4, 3).data()},
+						    "@c");
+		QCOMPARE(sub["kind"].toString(), QString("highlight"));
+		QCOMPARE(sub["system"].toString(), QString("Ana subscribed for 3 months"));
+		QJsonObject first = tiktok::toMessage(tiktok::Event{"WebcastSubNotifyMessage",
+								    ProtoWriter().bytes(2, user).varint(4, 1).data()},
+						      "@c");
+		QCOMPARE(first["system"].toString(), QString("Ana subscribed"));
+
+		const QByteArray info = ProtoWriter().bytes(1, "env1").bytes(4, "Luis").varint(5, 500).data();
+		QJsonObject chest = tiktok::toMessage(
+			tiktok::Event{"WebcastEnvelopeMessage", ProtoWriter().bytes(2, info).data()}, "@c");
+		QCOMPARE(chest["system"].toString(), QString("Luis sent a treasure chest"));
+		QCOMPARE(chest["amount"].toString(), QString::fromUtf8("500 💎"));
+		QJsonObject anon = tiktok::toMessage(tiktok::Event{"WebcastEnvelopeMessage", QByteArray()}, "@c");
+		QCOMPARE(anon["system"].toString(), QString("Someone sent a treasure chest"));
 	}
 
 	void tiktokRoom()

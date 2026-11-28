@@ -129,6 +129,29 @@ public:
 		demo_ = new QCheckBox(i18n::tr("Settings.Demo"), modeBox);
 		modeLayout->addWidget(demo_);
 		chatsPageLayout->addWidget(modeBox);
+
+		// Twitch: token opcional para seguidores y canjes de puntos (EventSub).
+		auto *twitchBox = new QGroupBox(i18n::tr("Settings.TwitchEvents"), chatsPage);
+		auto *twitchLayout = new QVBoxLayout(twitchBox);
+		auto *twitchHelp = new QLabel(i18n::tr("Settings.TwitchEvents.Help"), twitchBox);
+		twitchHelp->setWordWrap(true);
+		twitchHelp->setForegroundRole(QPalette::PlaceholderText);
+		twitchLayout->addWidget(twitchHelp);
+		auto *tokenRow = new QHBoxLayout();
+		tokenRow->addWidget(new QLabel(i18n::tr("Settings.TwitchToken"), twitchBox));
+		twitchToken_ = new QLineEdit(twitchBox);
+		twitchToken_->setEchoMode(QLineEdit::Password);
+		twitchToken_->setClearButtonEnabled(true);
+		twitchToken_->setText(ChatManager::instance().twitchToken());
+		tokenRow->addWidget(twitchToken_, 1);
+		auto *showToken = new QCheckBox(i18n::tr("Settings.TwitchToken.Show"), twitchBox);
+		tokenRow->addWidget(showToken);
+		twitchLayout->addLayout(tokenRow);
+		chatsPageLayout->addWidget(twitchBox);
+		connect(showToken, &QCheckBox::toggled, this,
+			[this](bool on) { twitchToken_->setEchoMode(on ? QLineEdit::Normal : QLineEdit::Password); });
+		connect(twitchToken_, &QLineEdit::editingFinished, this,
+			[this] { ChatManager::instance().setTwitchToken(twitchToken_->text()); });
 		chatsPageLayout->addStretch(1);
 
 		// Shortcuts that used to be Tools menu entries or a text telling where to click.
@@ -202,6 +225,8 @@ public:
 			applyFilters();
 		if (voiceTimer_.isActive())
 			applyVoice();
+		if (twitchToken_)
+			ChatManager::instance().setTwitchToken(twitchToken_->text());
 	}
 
 private:
@@ -796,6 +821,7 @@ private:
 	QCheckBox *voiceEnabled_ = nullptr;
 	QComboBox *voiceMode_ = nullptr;
 	QLineEdit *soundFile_ = nullptr;
+	QLineEdit *twitchToken_ = nullptr;
 	QSpinBox *soundCooldown_ = nullptr;
 	QComboBox *voice_ = nullptr;
 	QSlider *rate_ = nullptr;

@@ -79,6 +79,10 @@ public:
 	// One switch for everything, saved in config.json as "testMessages".
 	bool testMessages() const { return demo_; }
 	void setTestMessages(bool on);
+	// Optional Twitch OAuth token (followers and channel points through EventSub), saved in
+	// config.json as "twitchToken". Changing it reconnects the Twitch chats.
+	QString twitchToken() const { return config_.value("twitchToken").toString(); }
+	void setTwitchToken(const QString &token);
 	// Scenes from older versions had a per-source "preview": the first one turned on by hand
 	// turns the switch on, once (see chat::adoptLegacyPreview). Callable from any thread.
 	void adoptLegacyPreview(bool legacyPreview);
