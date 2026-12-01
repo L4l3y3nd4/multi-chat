@@ -3,6 +3,16 @@
 Each `## <version>` section becomes the description of that release, and the plugin's updater shows
 its items before installing (the Spanish ones when OBS is in Spanish, the English ones otherwise).
 
+## 2.4.4.2
+
+### Español
+
+- **Voz por plataforma:** en Configuración → Voz, cada plataforma tiene su propio modo (como arriba, leer, solo sonido, o sonido y leer) y elige de quién: todos, solo eventos (regalos, seguidores, suscripciones, cofres, bits, canjes, raids), solo moderadores (con el dueño del canal) o moderadores y eventos.
+
+### English
+
+- **Voice per platform:** in Settings → Voice, each platform has its own mode (same as above, read, sound only, or sound and read) and chooses whose messages: everyone, events only (gifts, follows, subs, chests, bits, redemptions, raids), moderators only (with the channel owner) or moderators and events.
+
 ## 2.4.4.1
 
 ### Español

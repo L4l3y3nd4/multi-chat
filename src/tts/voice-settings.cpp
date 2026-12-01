@@ -4,6 +4,7 @@
 
 #include <QJsonArray>
 #include <QRegularExpression>
+#include <QVariantMap>
 
 #include <algorithm>
 
@@ -38,6 +39,77 @@ QString voiceModeToString(VoiceMode mode)
 	return QStringLiteral("read");
 }
 
+VoiceWho voiceWhoFromString(const QString &who)
+{
+	if (who == QLatin1String("events"))
+		return VoiceWho::Events;
+	if (who == QLatin1String("mods"))
+		return VoiceWho::Mods;
+	if (who == QLatin1String("mods_events"))
+		return VoiceWho::ModsEvents;
+	return VoiceWho::All;
+}
+
+QString voiceWhoToString(VoiceWho who)
+{
+	switch (who) {
+	case VoiceWho::Events:
+		return QStringLiteral("events");
+	case VoiceWho::Mods:
+		return QStringLiteral("mods");
+	case VoiceWho::ModsEvents:
+		return QStringLiteral("mods_events");
+	case VoiceWho::All:
+		break;
+	}
+	return QStringLiteral("all");
+}
+
+bool voiceWhoAllows(VoiceWho who, const QJsonObject &message)
+{
+	if (who == VoiceWho::All)
+		return true;
+	const bool event = message.value("kind").toString() == QLatin1String("highlight") ||
+			   !message.value("system").toString().isEmpty();
+	bool mod = false;
+	for (const QJsonValue badge : message.value("badges").toArray())
+		if (badge.toString() == QLatin1String("moderator") || badge.toString() == QLatin1String("owner"))
+			mod = true;
+	switch (who) {
+	case VoiceWho::Events:
+		return event;
+	case VoiceWho::Mods:
+		return mod;
+	case VoiceWho::ModsEvents:
+		return mod || event;
+	case VoiceWho::All:
+		break;
+	}
+	return true;
+}
+
+VoiceMode VoiceSettings::modeFor(const QString &platform) const
+{
+	const QString own = platformModes.value(platform);
+	return own.isEmpty() ? mode : voiceModeFromString(own);
+}
+
+bool VoiceSettings::usesSound(const QStringList &platformIds) const
+{
+	for (const QString &id : platformIds)
+		if (readsPlatform(id) && modeFor(id) != VoiceMode::Read)
+			return true;
+	return false;
+}
+
+bool VoiceSettings::usesReading(const QStringList &platformIds) const
+{
+	for (const QString &id : platformIds)
+		if (readsPlatform(id) && modeFor(id) != VoiceMode::Sound)
+			return true;
+	return false;
+}
+
 VoiceSettings VoiceSettings::fromJson(const QJsonObject &json)
 {
 	VoiceSettings v;
@@ -52,8 +124,30 @@ VoiceSettings VoiceSettings::fromJson(const QJsonObject &json)
 	v.maxLength = std::clamp(json.value("maxLength").toInt(v.maxLength), kMinMaxLength, kMaxMaxLength);
 	v.soundFile = json.value("soundFile").toString();
 	v.soundCooldownMs = std::clamp(json.value("soundCooldown").toInt(v.soundCooldownMs), 0, kMaxCooldownMs);
+	const QJsonObject modes = json.value("platformModes").toObject();
+	for (auto it = modes.begin(); it != modes.end(); ++it) {
+		const QString m = it.value().toString();
+		if (m == QLatin1String("read") || m == QLatin1String("sound") || m == QLatin1String("both"))
+			v.platformModes.insert(it.key(), m);
+	}
+	const QJsonObject who = json.value("platformWho").toObject();
+	for (auto it = who.begin(); it != who.end(); ++it) {
+		const VoiceWho w = voiceWhoFromString(it.value().toString());
+		if (w != VoiceWho::All)
+			v.platformWho.insert(it.key(), voiceWhoToString(w));
+	}
 	return v;
 }
+
+namespace {
+QVariantMap toVariantMap(const QMap<QString, QString> &map)
+{
+	QVariantMap out;
+	for (auto it = map.cbegin(); it != map.cend(); ++it)
+		out.insert(it.key(), it.value());
+	return out;
+}
+} // namespace
 
 QJsonObject VoiceSettings::toJson() const
 {
@@ -65,14 +159,17 @@ QJsonObject VoiceSettings::toJson() const
 			   {"mutedPlatforms", QJsonArray::fromStringList(mutedPlatforms)},
 			   {"maxLength", maxLength},
 			   {"soundFile", soundFile},
-			   {"soundCooldown", soundCooldownMs}};
+			   {"soundCooldown", soundCooldownMs},
+			   {"platformModes", QJsonObject::fromVariantMap(toVariantMap(platformModes))},
+			   {"platformWho", QJsonObject::fromVariantMap(toVariantMap(platformWho))}};
 }
 
 bool VoiceSettings::operator==(const VoiceSettings &o) const
 {
 	return enabled == o.enabled && mode == o.mode && voice == o.voice && ratePercent == o.ratePercent &&
 	       readAuthor == o.readAuthor && mutedPlatforms == o.mutedPlatforms && maxLength == o.maxLength &&
-	       soundFile == o.soundFile && soundCooldownMs == o.soundCooldownMs;
+	       soundFile == o.soundFile && soundCooldownMs == o.soundCooldownMs &&
+	       platformModes == o.platformModes && platformWho == o.platformWho;
 }
 
 namespace {

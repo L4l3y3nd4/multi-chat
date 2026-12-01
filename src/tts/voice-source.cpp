@@ -53,7 +53,7 @@ struct VoiceSource {
 	bool output = false; // the plugin's voice output; an old source saved in a scene never speaks
 	tts::SpeechOptions options;
 	std::unique_ptr<tts::VoiceEngine> engine; // solo existe activada
-	VoiceMode mode = VoiceMode::Read;
+	tts::VoiceSettings settings; // per-platform mode and whose messages
 	std::shared_ptr<const tts::PcmBuffer> sound; // the chime or the user's WAV, at kChimeSampleRate; shared with the queue
 	QString soundPath;    // file the sound came from (empty: built-in)
 	int cooldownMs = 0;
@@ -109,6 +109,15 @@ tts::PcmBuffer loadSound(const QString &path)
 	return tts::notificationChime(tts::kChimeSampleRate);
 }
 
+QStringList platformIds()
+{
+	QStringList ids;
+	for (const platforms::Platform &platform : platforms::kAll)
+		ids << QString::fromUtf8(platform.id);
+	ids << QStringLiteral("demo");
+	return ids;
+}
+
 // The speech filters of the global settings. Blocked words are not here: they live only in the
 // Filters, and ChatManager never emits a message they hide.
 tts::SpeechOptions speechOptions(const tts::VoiceSettings &settings)
@@ -136,7 +145,7 @@ void applySettings(VoiceSource *s, const tts::VoiceSettings &settings)
 	// File reading happens outside the lock; only when the sound is used and the path changed.
 	std::shared_ptr<const tts::PcmBuffer> sound;
 	bool reloadSound = false;
-	if (settings.mode != tts::VoiceMode::Read) {
+	if (settings.usesSound(platformIds())) {
 		std::lock_guard<std::mutex> lock(sourcesMutex);
 		reloadSound = !s->sound || s->soundPath != soundPath;
 	}
@@ -146,7 +155,7 @@ void applySettings(VoiceSource *s, const tts::VoiceSettings &settings)
 	std::unique_ptr<tts::VoiceEngine> stopped; // se destruye al salir, ya sin el candado
 	std::lock_guard<std::mutex> lock(sourcesMutex);
 	s->options = std::move(options);
-	s->mode = settings.mode;
+	s->settings = settings;
 	s->cooldownMs = std::max(0, settings.soundCooldownMs);
 	if (reloadSound) {
 		s->sound = std::move(sound);
@@ -186,8 +195,12 @@ void onMessage(const QJsonObject &message)
 		const QString text = tts::speechTextForMessage(message, s->options);
 		if (text.isEmpty())
 			continue;
+		const QString platform = message.value(QStringLiteral("platform")).toString();
+		if (!tts::voiceWhoAllows(s->settings.whoFor(platform), message))
+			continue;
+		const VoiceMode mode = s->settings.modeFor(platform);
 		std::shared_ptr<const tts::PcmBuffer> sound;
-		if (s->mode != VoiceMode::Read) {
+		if (mode != VoiceMode::Read) {
 			const uint64_t now = os_gettime_ns();
 			if (tts::chimeAllowed(now, s->lastChimeNs, s->cooldownMs)) {
 				s->lastChimeNs = now;
@@ -195,7 +208,7 @@ void onMessage(const QJsonObject &message)
 			}
 		}
 		// Sound and text are one queue item: a full queue or a deletion drops both together.
-		if (s->mode == VoiceMode::Sound)
+		if (mode == VoiceMode::Sound)
 			s->engine->enqueueSound(std::move(sound), identity);
 		else
 			s->engine->enqueue(text, identity, std::move(sound));

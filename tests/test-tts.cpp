@@ -282,6 +282,46 @@ private slots:
 		QCOMPARE(odd.soundCooldownMs, 0);
 	}
 
+	void voicePerPlatform()
+	{
+		VoiceSettings v;
+		v.mode = VoiceMode::Both;
+		v.mutedPlatforms = {"kick"};
+		v.platformModes = {{"tiktok", "sound"}, {"youtube", "read"}};
+		v.platformWho = {{"tiktok", "mods"}};
+		QCOMPARE(VoiceSettings::fromJson(v.toJson()), v);
+		QCOMPARE(v.modeFor("tiktok"), VoiceMode::Sound);
+		QCOMPARE(v.modeFor("twitch"), VoiceMode::Both);
+		QCOMPARE(v.whoFor("tiktok"), tts::VoiceWho::Mods);
+		QCOMPARE(v.whoFor("twitch"), tts::VoiceWho::All);
+		QVERIFY(v.usesSound({"tiktok"}));
+		QVERIFY(!v.usesSound({"youtube"}));
+		QVERIFY(!v.usesSound({"kick", "youtube"})); // kick está apagada
+		QVERIFY(!v.usesReading({"tiktok"}));
+
+		// Valores raros se descartan; "all" no se guarda.
+		const VoiceSettings odd = VoiceSettings::fromJson(QJsonObject{
+			{"platformModes", QJsonObject{{"tiktok", "shout"}}}, {"platformWho", QJsonObject{{"tiktok", "all"}}}});
+		QVERIFY(odd.platformModes.isEmpty());
+		QVERIFY(odd.platformWho.isEmpty());
+
+		const QJsonObject chat{{"kind", "chat"}, {"badges", QJsonArray{"subscriber"}}};
+		const QJsonObject mod{{"kind", "chat"}, {"badges", QJsonArray{"moderator"}}};
+		const QJsonObject owner{{"kind", "chat"}, {"badges", QJsonArray{"owner"}}};
+		const QJsonObject gift{{"kind", "highlight"}, {"system", "Ana sent a Rose"}};
+		using tts::VoiceWho;
+		QVERIFY(tts::voiceWhoAllows(VoiceWho::All, chat));
+		QVERIFY(!tts::voiceWhoAllows(VoiceWho::Mods, chat));
+		QVERIFY(tts::voiceWhoAllows(VoiceWho::Mods, mod));
+		QVERIFY(tts::voiceWhoAllows(VoiceWho::Mods, owner));
+		QVERIFY(!tts::voiceWhoAllows(VoiceWho::Mods, gift));
+		QVERIFY(tts::voiceWhoAllows(VoiceWho::Events, gift));
+		QVERIFY(!tts::voiceWhoAllows(VoiceWho::Events, mod));
+		QVERIFY(tts::voiceWhoAllows(VoiceWho::ModsEvents, mod));
+		QVERIFY(tts::voiceWhoAllows(VoiceWho::ModsEvents, gift));
+		QVERIFY(!tts::voiceWhoAllows(VoiceWho::ModsEvents, chat));
+	}
+
 	void voiceSourceVersionFromTypeId()
 	{
 		QCOMPARE(voiceSourceVersion("multichat_voice"), 0u);

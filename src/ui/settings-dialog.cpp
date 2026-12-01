@@ -27,6 +27,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -389,16 +390,37 @@ private:
 				(soundWidgets_.contains(w) ? soundWidgets_ : readWidgets_) << label;
 			}
 
-		// Platforms: the filters apply to every mode.
-		auto *platformsBox = new QWidget(page);
-		auto *platformsRow = new FlowLayout(platformsBox, 12);
-		platformsRow->setContentsMargins(0, 0, 0, 0);
-		const QString readPlatform = i18n::tr("Voice.ReadPlatform");
+		// Per platform: on or off, what it does (the mode above or its own) and whose messages.
+		// The filters apply to every mode.
+		auto *platformsBox = new QGroupBox(i18n::tr("Voice.Platforms"), page);
+		auto *platformsGrid = new QGridLayout(platformsBox);
+		platformsGrid->setColumnStretch(1, 1);
+		platformsGrid->setColumnStretch(2, 1);
+		platformsGrid->addWidget(new QLabel(i18n::tr("Voice.PlatformMode"), platformsBox), 0, 1);
+		platformsGrid->addWidget(new QLabel(i18n::tr("Voice.PlatformWho"), platformsBox), 0, 2);
+		int row = 1;
 		for (const platforms::Platform &platform : platforms::kAll) {
 			const QString id = QString::fromUtf8(platform.id);
-			auto *box = new QCheckBox(readPlatform.arg(chat::platformName(id)), platformsBox);
+			auto *box = new QCheckBox(chat::platformName(id), platformsBox);
+			auto *modeBox = new QComboBox(platformsBox);
+			modeBox->addItem(i18n::tr("Voice.PlatformMode.global"), QString());
+			for (const char *m : {"read", "sound", "both"})
+				modeBox->addItem(i18n::tr(("Voice.Mode." + QString::fromLatin1(m)).toUtf8().constData()),
+						 QString::fromLatin1(m));
+			auto *whoBox = new QComboBox(platformsBox);
+			for (const char *w : {"all", "events", "mods", "mods_events"})
+				whoBox->addItem(i18n::tr(("Voice.Who." + QString::fromLatin1(w)).toUtf8().constData()),
+						QString::fromLatin1(w));
+			whoBox->setToolTip(i18n::tr("Voice.Who.Help"));
 			readPlatforms_.insert(id, box);
-			platformsRow->addWidget(box);
+			platformModes_.insert(id, modeBox);
+			platformWho_.insert(id, whoBox);
+			platformsGrid->addWidget(box, row, 0);
+			platformsGrid->addWidget(modeBox, row, 1);
+			platformsGrid->addWidget(whoBox, row, 2);
+			connect(box, &QCheckBox::toggled, modeBox, &QWidget::setEnabled);
+			connect(box, &QCheckBox::toggled, whoBox, &QWidget::setEnabled);
+			++row;
 		}
 		layout->addWidget(platformsBox);
 
@@ -434,7 +456,17 @@ private:
 		connect(maxLength_, &QSpinBox::valueChanged, this, changed);
 		connect(readAuthor_, &QCheckBox::toggled, this, changed);
 		for (QCheckBox *box : std::as_const(readPlatforms_))
-			connect(box, &QCheckBox::toggled, this, changed);
+			connect(box, &QCheckBox::toggled, this, [this, changed] {
+				updateVoiceVisibility();
+				changed();
+			});
+		for (QComboBox *box : std::as_const(platformModes_))
+			connect(box, &QComboBox::currentIndexChanged, this, [this, changed] {
+				updateVoiceVisibility();
+				changed();
+			});
+		for (QComboBox *box : std::as_const(platformWho_))
+			connect(box, &QComboBox::currentIndexChanged, this, changed);
 		connect(browse, &QPushButton::clicked, this, [this] {
 			const QString file = QFileDialog::getOpenFileName(this, i18n::tr("Voice.SoundFile"),
 									  soundFile_->text(), i18n::tr("Voice.SoundFilter"));
@@ -458,6 +490,10 @@ private:
 					    voice_,        rate_,      maxLength_, readAuthor_};
 		for (QCheckBox *box : std::as_const(readPlatforms_))
 			widgets << box;
+		for (QComboBox *box : std::as_const(platformModes_))
+			widgets << box;
+		for (QComboBox *box : std::as_const(platformWho_))
+			widgets << box;
 		std::vector<std::unique_ptr<QSignalBlocker>> blockers;
 		for (QObject *w : widgets)
 			blockers.push_back(std::make_unique<QSignalBlocker>(w));
@@ -475,24 +511,42 @@ private:
 		rateValue_->setText(QStringLiteral("%1 %").arg(v.ratePercent));
 		maxLength_->setValue(v.maxLength);
 		readAuthor_->setChecked(v.readAuthor);
-		for (auto it = readPlatforms_.cbegin(); it != readPlatforms_.cend(); ++it)
-			it.value()->setChecked(v.readsPlatform(it.key()));
+		for (auto it = readPlatforms_.cbegin(); it != readPlatforms_.cend(); ++it) {
+			const bool on = v.readsPlatform(it.key());
+			it.value()->setChecked(on);
+			QComboBox *modeBox = platformModes_.value(it.key());
+			QComboBox *whoBox = platformWho_.value(it.key());
+			modeBox->setCurrentIndex(std::max(0, modeBox->findData(v.platformModes.value(it.key()))));
+			whoBox->setCurrentIndex(std::max(0, whoBox->findData(tts::voiceWhoToString(v.whoFor(it.key())))));
+			modeBox->setEnabled(on);
+			whoBox->setEnabled(on);
+		}
 		updateVoiceVisibility();
 	}
 
 	// The sound options only show when a sound is used; the reading ones, when the chat is read.
 	void updateVoiceVisibility()
 	{
-		const tts::VoiceMode mode = tts::voiceModeFromString(voiceMode_->currentData().toString());
+		const tts::VoiceSettings v = voiceFromWidgets();
+		const QStringList ids = readPlatforms_.keys();
+		// Con todas las plataformas apagadas se sigue el modo general.
+		const bool anyOn = ids.size() > v.mutedPlatforms.size();
+		const bool sound = anyOn ? v.usesSound(ids) : v.mode != tts::VoiceMode::Read;
+		const bool reading = anyOn ? v.usesReading(ids) : v.mode != tts::VoiceMode::Sound;
 		for (QWidget *w : std::as_const(soundWidgets_))
-			w->setVisible(mode != tts::VoiceMode::Read);
+			w->setVisible(sound);
 		for (QWidget *w : std::as_const(readWidgets_))
-			w->setVisible(mode != tts::VoiceMode::Sound);
+			w->setVisible(reading);
 	}
 
 	void applyVoice()
 	{
 		voiceTimer_.stop();
+		ChatManager::instance().setVoiceSettings(voiceFromWidgets());
+	}
+
+	tts::VoiceSettings voiceFromWidgets() const
+	{
 		tts::VoiceSettings v;
 		v.enabled = voiceEnabled_->isChecked();
 		v.mode = tts::voiceModeFromString(voiceMode_->currentData().toString());
@@ -503,11 +557,15 @@ private:
 			const QString id = QString::fromUtf8(platform.id);
 			if (QCheckBox *box = readPlatforms_.value(id); box && !box->isChecked())
 				v.mutedPlatforms << id;
+			if (QComboBox *box = platformModes_.value(id); box && !box->currentData().toString().isEmpty())
+				v.platformModes.insert(id, box->currentData().toString());
+			if (QComboBox *box = platformWho_.value(id); box && box->currentData().toString() != "all")
+				v.platformWho.insert(id, box->currentData().toString());
 		}
 		v.maxLength = maxLength_->value();
 		v.soundFile = soundFile_->text().trimmed();
 		v.soundCooldownMs = soundCooldown_->value();
-		ChatManager::instance().setVoiceSettings(v);
+		return v;
 	}
 
 	// One entry per line (commas also separate), without blanks or repeats.
@@ -820,6 +878,8 @@ private:
 	QTimer filtersTimer_;
 	QCheckBox *voiceEnabled_ = nullptr;
 	QComboBox *voiceMode_ = nullptr;
+	QMap<QString, QComboBox *> platformModes_;
+	QMap<QString, QComboBox *> platformWho_;
 	QLineEdit *soundFile_ = nullptr;
 	QLineEdit *twitchToken_ = nullptr;
 	QSpinBox *soundCooldown_ = nullptr;

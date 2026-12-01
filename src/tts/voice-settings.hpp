@@ -6,6 +6,7 @@
 
 #include <QJsonObject>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -36,6 +37,16 @@ enum class VoiceMode { Read, Sound, Both };
 VoiceMode voiceModeFromString(const QString &mode);
 QString voiceModeToString(VoiceMode mode);
 
+// Whose messages a platform reads or sounds: everyone, only events (gifts, follows, subs, bits,
+// redemptions…), only moderators (and the streamer), or moderators plus events.
+enum class VoiceWho { All, Events, Mods, ModsEvents };
+// "all", "events", "mods" or "mods_events"; anything else is All.
+VoiceWho voiceWhoFromString(const QString &who);
+QString voiceWhoToString(VoiceWho who);
+// Whether a chat message passes `who`: events are "highlight" messages or those with a system line;
+// moderators carry the "moderator" or "owner" badge.
+bool voiceWhoAllows(VoiceWho who, const QJsonObject &message);
+
 struct VoiceSettings {
 	static constexpr int kMinRate = 0;
 	static constexpr int kMaxRate = 100;
@@ -52,8 +63,17 @@ struct VoiceSettings {
 	int maxLength = 200;        // characters of the content, the author not counted
 	QString soundFile;          // WAV for the notification sound; empty = the built-in chime
 	int soundCooldownMs = 1500; // at most one sound per this interval
+	// Per platform: the mode ("read", "sound", "both"; missing = `mode`) and whose messages
+	// ("events", "mods", "mods_events"; missing = everyone).
+	QMap<QString, QString> platformModes;
+	QMap<QString, QString> platformWho;
 
 	bool readsPlatform(const QString &platform) const { return !mutedPlatforms.contains(platform); }
+	VoiceMode modeFor(const QString &platform) const;
+	VoiceWho whoFor(const QString &platform) const { return voiceWhoFromString(platformWho.value(platform)); }
+	// Whether some platform that is read uses the sound (or reads aloud).
+	bool usesSound(const QStringList &platformIds) const;
+	bool usesReading(const QStringList &platformIds) const;
 
 	// Missing keys keep their default; numbers are clamped to the ranges above.
 	static VoiceSettings fromJson(const QJsonObject &json);
