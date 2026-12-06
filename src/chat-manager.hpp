@@ -82,7 +82,11 @@ public:
 	// Optional Twitch OAuth token (followers and channel points through EventSub), saved in
 	// config.json as "twitchToken". Changing it reconnects the Twitch chats.
 	QString twitchToken() const { return config_.value("twitchToken").toString(); }
-	void setTwitchToken(const QString &token);
+	void setTwitchToken(const QString &token) { setTwitchSetting("twitchToken", token); }
+	// Twitch keys in config.json: twitchToken, twitchRefreshToken, twitchClientId, twitchClientSecret.
+	// Changing one reconnects the Twitch chats.
+	QString twitchSetting(const QString &key) const { return config_.value(key).toString(); }
+	void setTwitchSetting(const QString &key, const QString &value);
 	// Scenes from older versions had a per-source "preview": the first one turned on by hand
 	// turns the switch on, once (see chat::adoptLegacyPreview). Callable from any thread.
 	void adoptLegacyPreview(bool legacyPreview);
@@ -157,6 +161,8 @@ signals:
 	void deleted(const QJsonObject &deletion);
 	// voiceSettings() changed (settings dialog, assistant or migration).
 	void voiceSettingsChanged();
+	// The Twitch token was renewed on its own (the settings dialog shows the new one).
+	void twitchTokensChanged();
 	// Cambió el destacado; vacío = se quitó.
 	void featuredChanged(const QJsonObject &message);
 	void featuredPausedChanged(bool paused);

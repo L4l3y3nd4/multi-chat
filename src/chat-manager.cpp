@@ -142,15 +142,15 @@ void ChatManager::setTestMessages(bool on)
 	emit testMessagesChanged(on);
 }
 
-void ChatManager::setTwitchToken(const QString &token)
+void ChatManager::setTwitchSetting(const QString &key, const QString &value)
 {
-	const QString clean = token.trimmed();
-	if (clean == twitchToken())
+	const QString clean = value.trimmed();
+	if (clean == twitchSetting(key))
 		return;
 	if (clean.isEmpty())
-		config_.remove("twitchToken");
+		config_.remove(key);
 	else
-		config_.insert("twitchToken", clean);
+		config_.insert(key, clean);
 	save();
 	for (auto &s : sources_)
 		if (s->info.platform == "twitch" && s->connector)
@@ -449,8 +449,28 @@ void ChatManager::connectSource(Source &s)
 	s.status = "connecting";
 	s.detail.clear();
 	chat::SourceInfo info = s.info;
-	if (info.platform == "twitch")
+	if (info.platform == "twitch") {
 		info.token = twitchToken();
+		info.refreshToken = twitchSetting("twitchRefreshToken");
+		info.clientId = twitchSetting("twitchClientId");
+		info.clientSecret = twitchSetting("twitchClientSecret");
+		// Token renovado por el conector: se guarda sin reconectar (la conexión ya lo usa).
+		info.onTokens = [self](const QString &token, const QString &refresh) {
+			QMetaObject::invokeMethod(
+				self,
+				[self, token, refresh] {
+					if (!self || token.isEmpty())
+						return;
+					self->config_.insert("twitchToken", token);
+					if (!refresh.isEmpty())
+						self->config_.insert("twitchRefreshToken", refresh);
+					self->save();
+					self->log(false, "Twitch token renewed");
+					emit self->twitchTokensChanged();
+				},
+				Qt::QueuedConnection);
+		};
+	}
 	s.connector = env_.createConnector(info, post, report);
 	s.connector->start();
 }

@@ -138,6 +138,12 @@ struct TokenInfo {
 	QStringList scopes;
 };
 TokenInfo parseValidate(const QJsonObject &response);
+// Respuesta de la renovación (Twitch /oauth2/token o TwitchTokenGenerator /api/v2/tokens/refresh).
+struct RefreshResult {
+	QString accessToken, refreshToken;
+	int expiresIn = 0;
+};
+RefreshResult parseRefresh(const QJsonObject &response);
 std::shared_ptr<Connector> create(const SourceInfo &source, Connector::PostFn post, Connector::ReportFn report);
 } // namespace twitch
 

@@ -138,21 +138,43 @@ public:
 		twitchHelp->setWordWrap(true);
 		twitchHelp->setForegroundRole(QPalette::PlaceholderText);
 		twitchLayout->addWidget(twitchHelp);
-		auto *tokenRow = new QHBoxLayout();
-		tokenRow->addWidget(new QLabel(i18n::tr("Settings.TwitchToken"), twitchBox));
-		twitchToken_ = new QLineEdit(twitchBox);
-		twitchToken_->setEchoMode(QLineEdit::Password);
-		twitchToken_->setClearButtonEnabled(true);
-		twitchToken_->setText(ChatManager::instance().twitchToken());
-		tokenRow->addWidget(twitchToken_, 1);
+		auto *tokenForm = new QFormLayout();
+		const struct {
+			const char *key, *label;
+		} fields[] = {{"twitchToken", "Settings.TwitchToken"},
+			      {"twitchRefreshToken", "Settings.TwitchRefreshToken"},
+			      {"twitchClientId", "Settings.TwitchClientId"},
+			      {"twitchClientSecret", "Settings.TwitchClientSecret"}};
+		for (const auto &f : fields) {
+			auto *edit = new QLineEdit(twitchBox);
+			const QString key = QString::fromLatin1(f.key);
+			if (key != "twitchClientId")
+				edit->setEchoMode(QLineEdit::Password);
+			edit->setClearButtonEnabled(true);
+			edit->setText(ChatManager::instance().twitchSetting(key));
+			twitchFields_.insert(key, edit);
+			tokenForm->addRow(i18n::tr(f.label), edit);
+			// Solo lo que la persona cambió: así no pisa un token que se renovó solo.
+			connect(edit, &QLineEdit::editingFinished, this, [this, key] { applyTwitchField(key); });
+		}
 		auto *showToken = new QCheckBox(i18n::tr("Settings.TwitchToken.Show"), twitchBox);
-		tokenRow->addWidget(showToken);
-		twitchLayout->addLayout(tokenRow);
+		tokenForm->addRow(QString(), showToken);
+		auto *renewHelp = new QLabel(i18n::tr("Settings.TwitchRenew.Help"), twitchBox);
+		renewHelp->setWordWrap(true);
+		renewHelp->setForegroundRole(QPalette::PlaceholderText);
+		twitchLayout->addLayout(tokenForm);
+		twitchLayout->addWidget(renewHelp);
 		chatsPageLayout->addWidget(twitchBox);
-		connect(showToken, &QCheckBox::toggled, this,
-			[this](bool on) { twitchToken_->setEchoMode(on ? QLineEdit::Normal : QLineEdit::Password); });
-		connect(twitchToken_, &QLineEdit::editingFinished, this,
-			[this] { ChatManager::instance().setTwitchToken(twitchToken_->text()); });
+		connect(showToken, &QCheckBox::toggled, this, [this](bool on) {
+			for (auto it = twitchFields_.cbegin(); it != twitchFields_.cend(); ++it)
+				if (it.key() != "twitchClientId")
+					it.value()->setEchoMode(on ? QLineEdit::Normal : QLineEdit::Password);
+		});
+		connect(&ChatManager::instance(), &ChatManager::twitchTokensChanged, this, [this] {
+			for (const char *key : {"twitchToken", "twitchRefreshToken"})
+				if (QLineEdit *edit = twitchFields_.value(key); edit && !edit->isModified())
+					edit->setText(ChatManager::instance().twitchSetting(key));
+		});
 		chatsPageLayout->addStretch(1);
 
 		// Shortcuts that used to be Tools menu entries or a text telling where to click.
@@ -226,8 +248,8 @@ public:
 			applyFilters();
 		if (voiceTimer_.isActive())
 			applyVoice();
-		if (twitchToken_)
-			ChatManager::instance().setTwitchToken(twitchToken_->text());
+		for (auto it = twitchFields_.cbegin(); it != twitchFields_.cend(); ++it)
+			applyTwitchField(it.key());
 	}
 
 private:
@@ -537,6 +559,15 @@ private:
 			w->setVisible(sound);
 		for (QWidget *w : std::as_const(readWidgets_))
 			w->setVisible(reading);
+	}
+
+	void applyTwitchField(const QString &key)
+	{
+		QLineEdit *edit = twitchFields_.value(key);
+		if (!edit || !edit->isModified())
+			return;
+		edit->setModified(false);
+		ChatManager::instance().setTwitchSetting(key, edit->text());
 	}
 
 	void applyVoice()
@@ -881,7 +912,7 @@ private:
 	QMap<QString, QComboBox *> platformModes_;
 	QMap<QString, QComboBox *> platformWho_;
 	QLineEdit *soundFile_ = nullptr;
-	QLineEdit *twitchToken_ = nullptr;
+	QMap<QString, QLineEdit *> twitchFields_;
 	QSpinBox *soundCooldown_ = nullptr;
 	QComboBox *voice_ = nullptr;
 	QSlider *rate_ = nullptr;

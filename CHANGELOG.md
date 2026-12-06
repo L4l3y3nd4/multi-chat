@@ -3,6 +3,16 @@
 Each `## <version>` section becomes the description of that release, and the plugin's updater shows
 its items before installing (the Spanish ones when OBS is in Spanish, the English ones otherwise).
 
+## 2.4.4.3
+
+### Español
+
+- **Twitch, el token se renueva solo:** en Configuración → Canales hay campos para el refresh token y, si usas tu propia aplicación de Twitch, su Client ID y Client secret. Cuando el token caduca, se pide uno nuevo y se guarda sin cortar el chat.
+
+### English
+
+- **Twitch, the token renews itself:** Settings → Channels has fields for the refresh token and, with your own Twitch application, its Client ID and Client secret. When the token expires a new one is requested and saved without dropping the chat.
+
 ## 2.4.4.2
 
 ### Español

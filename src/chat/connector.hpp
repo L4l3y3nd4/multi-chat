@@ -26,6 +26,10 @@ struct SourceInfo {
 	QString extra;           // Kick: id del chatroom · YouTube: id del directo
 	bool videoFixed = false; // YouTube: el usuario indicó un directo concreto
 	QString token;           // Twitch: token OAuth opcional (seguidores y canjes por EventSub)
+	QString refreshToken;    // Twitch: para renovar `token` cuando caduca
+	QString clientId, clientSecret; // Twitch: app propia (renueva con Twitch); vacío = TwitchTokenGenerator
+	// Twitch: el conector renovó el token; guardar el nuevo par (llamado desde su hilo).
+	std::function<void(const QString &token, const QString &refreshToken)> onTokens;
 };
 
 // Throw this inside session() to report an error to the user. what() is the English text; the

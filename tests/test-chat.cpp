@@ -1616,6 +1616,16 @@ private slots:
 				    {"login", "ana"},
 				    {"scopes", QJsonArray{"moderator:read:followers", "channel:read:redemptions"}}});
 		QCOMPARE(t.clientId, QString("abc"));
+
+		// Renovación: Twitch y TwitchTokenGenerator dan los mismos campos; success=false es fallo.
+		twitch::RefreshResult r = twitch::parseRefresh(QJsonObject{
+			{"success", true}, {"access_token", "new"}, {"refresh_token", "r2"}, {"expires_in", 14000}});
+		QCOMPARE(r.accessToken, QString("new"));
+		QCOMPARE(r.refreshToken, QString("r2"));
+		QCOMPARE(r.expiresIn, 14000);
+		QCOMPARE(twitch::parseRefresh(QJsonObject{{"access_token", "tw"}, {"refresh_token", "r3"}}).accessToken,
+			 QString("tw"));
+		QVERIFY(twitch::parseRefresh(QJsonObject{{"success", false}, {"message", "bad"}}).accessToken.isEmpty());
 		QVERIFY(t.scopes.contains("channel:read:redemptions"));
 	}
 

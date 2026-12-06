@@ -304,6 +304,17 @@ QJsonObject eventSubMessage(const QJsonObject &message, const QString &channel)
 	return makeMessage("twitch", channel, author, parts, o);
 }
 
+RefreshResult parseRefresh(const QJsonObject &response)
+{
+	RefreshResult r;
+	if (response.contains("success") && !response.value("success").toBool())
+		return r;
+	r.accessToken = response.value("access_token").toString();
+	r.refreshToken = response.value("refresh_token").toString();
+	r.expiresIn = response.value("expires_in").toInt();
+	return r;
+}
+
 TokenInfo parseValidate(const QJsonObject &response)
 {
 	TokenInfo t;
@@ -387,8 +398,16 @@ protected:
 		ws->send("JOIN #" + chan.toStdString());
 
 		// Seguidores y canjes: solo con token. Vive lo que dura esta sesión del IRC.
+		{
+			std::lock_guard<std::mutex> lock(authMutex_);
+			if (!authLoaded_) {
+				accessToken_ = source_.token.trimmed();
+				refresh_ = source_.refreshToken.trimmed();
+				authLoaded_ = true;
+			}
+		}
 		std::unique_ptr<EventSub> events;
-		if (!source_.token.trimmed().isEmpty())
+		if (!source_.token.trimmed().isEmpty() || !source_.refreshToken.trimmed().isEmpty())
 			events = std::make_unique<EventSub>(this, chan);
 
 		std::string data;
@@ -513,20 +532,82 @@ private:
 		}
 
 		// Valida el token y busca el id del canal. false = no se puede seguir (aviso ya puesto).
+		net::Response validate()
+		{
+			return net::get("https://id.twitch.tv/oauth2/validate",
+					{{"Authorization", "OAuth " + bearer_.toStdString()}});
+		}
+
+		// Renueva el token con el refresh token: con la app propia directamente en Twitch, si no
+		// con TwitchTokenGenerator (la app con la que se generó). true = hay token nuevo.
+		bool refresh()
+		{
+			QString refreshToken;
+			{
+				std::lock_guard<std::mutex> lock(owner_->authMutex_);
+				refreshToken = owner_->refresh_;
+			}
+			if (refreshToken.isEmpty())
+				return false;
+			const SourceInfo &src = owner_->source_;
+			net::Response res;
+			if (!src.clientId.trimmed().isEmpty() && !src.clientSecret.trimmed().isEmpty()) {
+				const QByteArray form =
+					"grant_type=refresh_token&refresh_token=" + QUrl::toPercentEncoding(refreshToken) +
+					"&client_id=" + QUrl::toPercentEncoding(src.clientId.trimmed()) +
+					"&client_secret=" + QUrl::toPercentEncoding(src.clientSecret.trimmed());
+				res = net::request("POST", "https://id.twitch.tv/oauth2/token",
+						   {{"Content-Type", "application/x-www-form-urlencoded"}}, form.toStdString());
+			} else {
+				const QJsonObject body{{"refresh_token", refreshToken}};
+				res = net::postJson("https://twitchtokengenerator.com/api/v2/tokens/refresh",
+						    QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+			}
+			if (!res.ok())
+				return false;
+			const RefreshResult r = parseRefresh(parseJson(res.body));
+			if (r.accessToken.isEmpty())
+				return false;
+			{
+				std::lock_guard<std::mutex> lock(owner_->authMutex_);
+				owner_->accessToken_ = r.accessToken;
+				if (!r.refreshToken.isEmpty())
+					owner_->refresh_ = r.refreshToken;
+				refreshToken = owner_->refresh_;
+			}
+			bearer_ = r.accessToken;
+			if (src.onTokens)
+				src.onTokens(r.accessToken, refreshToken);
+			return true;
+		}
+
+		// Valida el token (lo renueva si caducó o está por caducar) y busca el id del canal.
+		// false = no se puede seguir (aviso ya puesto si es por el token).
 		bool prepare()
 		{
-			bearer_ = owner_->source_.token.trimmed();
+			{
+				std::lock_guard<std::mutex> lock(owner_->authMutex_);
+				bearer_ = owner_->accessToken_;
+			}
 			if (bearer_.startsWith("oauth:", Qt::CaseInsensitive))
 				bearer_ = bearer_.mid(6);
-			net::Response res = net::get("https://id.twitch.tv/oauth2/validate",
-						     {{"Authorization", "OAuth " + bearer_.toStdString()}});
+			net::Response res = validate();
+			if (res.status == 401 && refresh())
+				res = validate();
 			if (res.status == 401) {
 				owner_->setEventsNote(Text{"Detail.TwitchTokenInvalid", {}});
 				return false;
 			}
 			if (!res.ok())
 				return false;
-			token_ = parseValidate(QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object());
+			QJsonObject info = parseJson(res.body);
+			// Le quedan menos de 15 minutos: mejor renovarlo ya que a mitad del directo.
+			if (info.contains("expires_in") && info.value("expires_in").toInt() < 15 * 60 && refresh()) {
+				res = validate();
+				if (res.ok())
+					info = parseJson(res.body);
+			}
+			token_ = parseValidate(info);
 			if (token_.clientId.isEmpty() || token_.userId.isEmpty())
 				return false;
 			res = net::get("https://api.twitch.tv/helix/users?login=" +
@@ -666,6 +747,12 @@ private:
 		std::shared_ptr<net::WebSocket> ws_;
 		std::thread thread_; // el último: arranca cuando lo demás ya existe
 	};
+
+	// Token y refresh token vigentes: empiezan con los de los ajustes y cambian al renovar, para
+	// que una reconexión no vuelva al token caducado.
+	std::mutex authMutex_;
+	QString accessToken_, refresh_;
+	bool authLoaded_ = false;
 
 	std::mutex noteMutex_;
 	bool ircConnected_ = false;
