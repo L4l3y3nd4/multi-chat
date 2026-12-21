@@ -254,6 +254,12 @@ QJsonObject toMessage(const QJsonObject &action, const QString &channel)
 		o.amount = simpleText(r.value("purchaseAmountText").toObject());
 		o.id = r.value("id").toString();
 		o.authorId = r.value("authorExternalChannelId").toString();
+		// La más grande de las miniaturas (64 px).
+		const QJsonArray photos = r.value("authorPhoto").toObject().value("thumbnails").toArray();
+		if (!photos.isEmpty())
+			o.avatar = photos.last().toObject().value("url").toString();
+		if (o.avatar.startsWith(QLatin1String("//")))
+			o.avatar.prepend(QLatin1String("https:"));
 		if (QString::fromLatin1(key) == "liveChatMembershipItemRenderer")
 			o.system = simpleText(r.value("headerSubtext").toObject());
 		QString author = simpleText(r.value("authorName").toObject());

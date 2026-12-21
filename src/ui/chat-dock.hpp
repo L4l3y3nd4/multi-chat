@@ -67,6 +67,7 @@ private:
 	QLineEdit *searchEdit_ = nullptr;
 	QLabel *searchCount_ = nullptr;
 	bool timestamps_ = false;
+	bool avatars_ = false;
 	QTimer undoTimer_;
 	QSet<QString> hidden_;
 	int fontSize_ = 11;

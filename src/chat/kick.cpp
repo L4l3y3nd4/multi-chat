@@ -126,6 +126,14 @@ SubscriberBadges parseSubscriberBadges(const QJsonArray &badges)
 	return out;
 }
 
+// El slug de quien escribe, para buscar su foto de perfil: el del evento o el que Kick arma con
+// el nombre (minúsculas y "_" como "-").
+QString slugOf(const QJsonObject &sender)
+{
+	const QString slug = sender.value("slug").toString();
+	return slug.isEmpty() ? sender.value("username").toString().toLower().replace('_', '-') : slug;
+}
+
 QJsonObject toMessage(const QJsonObject &data, const QString &channel, const SubscriberBadges &subscriberBadges)
 {
 	const QJsonObject sender = data.value("sender").toObject();
@@ -173,6 +181,7 @@ QJsonObject toMessage(const QJsonObject &data, const QString &channel, const Sub
 	}
 	o.id = idText(data.value("id"));
 	o.authorId = idText(sender.value("id"));
+	o.login = slugOf(sender);
 	if (data.value("type").toString() == "reply") {
 		const QJsonObject meta = data.value("metadata").toObject();
 		o.replyAuthor = meta.value("original_sender").toObject().value("username").toString();
@@ -207,6 +216,7 @@ QJsonObject toEventMessage(const QString &event, const QJsonObject &data, const 
 		author = sender.value("username").toString();
 		o.color = sender.value("username_color").toString();
 		o.authorId = idText(sender.value("id"));
+		o.login = slugOf(sender);
 		o.id = data.value("gift_transaction_id").toString();
 		const int amount = gift.value("amount").toInt();
 		if (amount > 0)

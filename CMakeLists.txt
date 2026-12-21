@@ -100,6 +100,8 @@ target_sources(
     src/ui/first-run-wizard.hpp
     src/ui/flow-layout.cpp
     src/ui/flow-layout.hpp
+    src/ui/avatar-cache.cpp
+    src/ui/avatar-cache.hpp
     src/ui/image-cache.cpp
     src/ui/image-cache.hpp
     src/ui/profile-cache.cpp

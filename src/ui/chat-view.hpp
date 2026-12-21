@@ -10,6 +10,7 @@
 
 class QLabel;
 class QMovie;
+class QTimer;
 class QToolButton;
 
 // Vista de mensajes. Los emotes se descargan aparte y se pintan cuando llegan.
@@ -34,6 +35,8 @@ public:
 	// Shows only the messages matching the query (chat::matchesSearch); empty shows all.
 	void setSearch(const QString &query);
 	void setShowTimestamps(bool show);
+	// The author's profile picture before each message (see AvatarCache).
+	void setShowAvatars(bool show);
 	// Messages currently on screen (after hidden chats and the search).
 	int shownCount() const;
 
@@ -79,6 +82,8 @@ private:
 	QSet<QString> hidden_;
 	QString search_;
 	bool timestamps_ = false;
+	bool avatars_ = false;
+	QTimer *avatarRebuild_ = nullptr; // llegaron fotos de Twitch o Kick: se repinta una sola vez
 	int emoteSize_ = 22;
 	QToolButton *pill_ = nullptr; // "↓ N new" while scrolled up
 	QWidget *featuredBar_ = nullptr;

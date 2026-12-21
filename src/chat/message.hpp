@@ -5,6 +5,7 @@
 //     systemKey, systemArgs[], authorKey, action, recovered, ts }
 //   system/author hold English until ChatManager calls localizeMessage().
 //   parts: [{type:"text", text}, {type:"emote", url, name}]
+//   avatar: https URL of the author's picture (YouTube, TikTok, Starvios); login: see avatarKey()
 //   kind:  "chat" | "highlight" (Super Chat, bits, subs, raids...)
 //   badgeImages: [{url, title, role}] the platform's own badge pictures, most important first;
 //     role names the badges[] entry the picture stands for ("moderator", "subscriber"...), empty
@@ -68,7 +69,13 @@ struct MessageOptions {
 	QString replyText;
 	bool first = false;     // first message of this user in the channel
 	QString accent;         // #rrggbb
+	QString avatar;         // https URL of the author's profile picture, when the platform sends it
+	QString login;          // author's handle for a later picture lookup (Kick slug); see avatarKey()
 };
+
+// What identifies the author for a profile picture lookup when the message has no `avatar`:
+// "twitch:<user id>" or "kick:<slug>"; empty when there is nothing to look up.
+QString avatarKey(const QJsonObject &message);
 
 // One entry of badgeImages. Empty (skipped) when the url is not https.
 QJsonObject badgeImage(const QString &url, const QString &title, const QString &role = QString());

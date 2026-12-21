@@ -466,6 +466,44 @@ Profile fetchProfile(const QString &channel)
 	return profileFromGql(QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object());
 }
 
+QHash<QString, QString> avatarsFromGql(const QJsonObject &response)
+{
+	QHash<QString, QString> out;
+	for (const QJsonValue v : response.value("data").toObject().value("users").toArray()) {
+		const QJsonObject user = v.toObject();
+		const QString id = user.value("id").toString(), url = user.value("profileImageURL").toString();
+		if (!id.isEmpty() && url.startsWith(QLatin1String("https://")))
+			out.insert(id, url);
+	}
+	return out;
+}
+
+QHash<QString, QString> fetchAvatars(const QStringList &userIds, bool *ok)
+{
+	QJsonArray ids;
+	for (const QString &id : userIds) {
+		bool number = false;
+		id.toULongLong(&number); // los id de Twitch son números: nada más entra en la consulta
+		if (number && ids.size() < 100)
+			ids.append(id);
+	}
+	if (ok)
+		*ok = true;
+	if (ids.isEmpty())
+		return {};
+	const QJsonObject query{{"query", QStringLiteral("query($ids:[ID!]){users(ids:$ids){id profileImageURL(width:70)}}")},
+				{"variables", QJsonObject{{"ids", ids}}}};
+	net::Response res = net::postJson("https://gql.twitch.tv/gql",
+					  QJsonDocument(query).toJson(QJsonDocument::Compact).toStdString(),
+					  {{"Client-Id", kGqlClientId}});
+	if (!res.ok()) {
+		if (ok)
+			*ok = false;
+		return {};
+	}
+	return avatarsFromGql(QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object());
+}
+
 QStringList roomModes(const QHash<QString, QString> &tags)
 {
 	QStringList modes;

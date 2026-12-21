@@ -25,7 +25,7 @@ const char *const kSiteUrl = "https://starvios.com";
 // Las mismas columnas que pide la página.
 const char *const kRowColumns = "id,user_id,body,coins,kind,meta,badges,pinned_until,is_deleted,created_at,"
 				"profiles:profiles!live_chat_messages_user_id_fkey(username,display_name,is_partner,"
-				"is_verified,is_team,chat_color)";
+				"is_verified,is_team,chat_color,avatar_url)";
 
 constexpr int kRestTimeoutMs = 8000;
 constexpr int kEmoteTimeoutMs = 20000;
@@ -325,6 +325,19 @@ QString storedImageUrl(const QString &path, int width = 0)
 	return {};
 }
 
+// La foto de perfil: una imagen guardada en Starvios o la de la cuenta de Google con la que entró.
+QString avatarUrl(const QString &address)
+{
+	const QString stored = storedImageUrl(address, 96);
+	if (!stored.isEmpty())
+		return stored;
+	const QUrl url(address, QUrl::StrictMode);
+	if (url.isValid() && url.scheme() == QStringLiteral("https") && url.userInfo().isEmpty() && url.port() == -1 &&
+	    url.host().endsWith(QStringLiteral(".googleusercontent.com")))
+		return address;
+	return {};
+}
+
 QString encoded(const QString &value)
 {
 	return QString::fromLatin1(QUrl::toPercentEncoding(value));
@@ -556,6 +569,7 @@ QJsonObject toMessage(const QJsonObject &row, const QString &channel, const QStr
 	o.recovered = recovered;
 	o.badges = mapBadges(row, profile, ownerId);
 	o.badgeImages = badgeImagesOf(row);
+	o.avatar = avatarUrl(jsonText(profile.value(QStringLiteral("avatar_url"))));
 	const QJsonObject reply = meta.value(QStringLiteral("reply")).toObject();
 	o.replyAuthor = jsonText(reply.value(QStringLiteral("name"))).trimmed();
 	if (!o.replyAuthor.isEmpty())

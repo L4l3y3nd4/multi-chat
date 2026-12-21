@@ -60,6 +60,7 @@ ChatDock::ChatDock(QWidget *parent) : QWidget(parent)
 	const QJsonObject prefs = ui::loadDockPrefs();
 	fontSize_ = prefs.value("fontSize").toInt(11);
 	timestamps_ = prefs.value("timestamps").toBool(false);
+	avatars_ = prefs.value("avatars").toBool(false);
 	for (const QJsonValue v : prefs.value("hidden").toArray())
 		hidden_.insert(v.toString());
 
@@ -242,6 +243,7 @@ ChatDock::ChatDock(QWidget *parent) : QWidget(parent)
 	view_->setFontSize(fontSize_);
 	view_->setHiddenSources(hidden_);
 	view_->setShowTimestamps(timestamps_);
+	view_->setShowAvatars(avatars_);
 	connect(searchEdit_, &QLineEdit::textChanged, view_, &ChatView::setSearch);
 	connect(view_, &ChatView::contentChanged, this, &ChatDock::updateSearchCount);
 
@@ -368,6 +370,16 @@ void ChatDock::fillGearMenu(QMenu *menu)
 	time->setCheckable(true);
 	time->setChecked(timestamps_);
 	connect(time, &QAction::toggled, this, [this](bool on) { setShowTimestamps(on); });
+	QAction *avatars = menu->addAction(i18n::tr("Dock.Avatars"));
+	avatars->setCheckable(true);
+	avatars->setChecked(avatars_);
+	connect(avatars, &QAction::toggled, this, [this](bool on) {
+		avatars_ = on;
+		view_->setShowAvatars(on);
+		QJsonObject prefs = ui::loadDockPrefs();
+		prefs.insert("avatars", on);
+		ui::saveDockPrefs(prefs);
+	});
 	QMenu *size = menu->addMenu(i18n::tr("Dock.Menu.TextSize"));
 	size->addAction(i18n::tr("Dock.Bigger"), this, [this] { changeFont(1); });
 	size->addAction(i18n::tr("Dock.Smaller"), this, [this] { changeFont(-1); });

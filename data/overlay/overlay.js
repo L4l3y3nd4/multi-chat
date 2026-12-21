@@ -109,6 +109,17 @@ function el(tag, cls, text) {
   return e;
 }
 
+// La foto de perfil de quien escribe (m.avatar), o null. Si no carga, se quita sin dejar hueco.
+function avatarImage(url) {
+  const src = safeUrl(url);
+  if (!src) return null;
+  const img = el('img', 'avatar');
+  img.alt = '';
+  img.src = src;
+  img.onerror = () => img.remove();
+  return img;
+}
+
 function platformIcon(platform) {
   const icon = el('span', 'pf');
   // ICONS son SVG fijos de icons.js; la plataforma solo elige cuál.
@@ -118,4 +129,4 @@ function platformIcon(platform) {
 
 // Node (tests/overlay-js.test.js) loads this file as a module; the pages ignore this.
 if (typeof module !== 'undefined')
-  module.exports = { applyCustomCss, applyTextStyle, own, authorColor, BADGES, badgeLabel, renderBadges, accentOf, FALLBACK, nameColor, safeUrl, el, platformIcon };
+  module.exports = { applyCustomCss, applyTextStyle, own, authorColor, BADGES, badgeLabel, renderBadges, accentOf, FALLBACK, nameColor, safeUrl, el, platformIcon, avatarImage };

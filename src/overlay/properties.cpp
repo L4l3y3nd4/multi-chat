@@ -360,6 +360,8 @@ void addBadgeGroup(obs_properties_t *props)
 	obs_properties_add_bool(group, "icons", obs_module_text("Source.Icons"));
 	obs_properties_add_bool(group, "badges", obs_module_text("Source.Badges"));
 	addBadgeOptions(group);
+	obs_property_t *avatars = obs_properties_add_bool(group, "avatars", obs_module_text("Source.Avatars"));
+	obs_property_set_long_description(avatars, obs_module_text("Source.Avatars.Help"));
 }
 
 // The switch that reveals the "More options" group; it sits right before that group.

@@ -146,6 +146,10 @@ LiveResult checkLive(const QString &channel);
 // En la respuesta de GQL a {user{displayName profileImageURL}}.
 Profile profileFromGql(const QJsonObject &response);
 Profile fetchProfile(const QString &channel);
+// Profile pictures of chatters by user id, in one request (up to 100 ids). `ok` is false when the
+// request failed; an id missing from the result has no picture or does not exist.
+QHash<QString, QString> avatarsFromGql(const QJsonObject &response);
+QHash<QString, QString> fetchAvatars(const QStringList &userIds, bool *ok = nullptr);
 std::shared_ptr<Connector> create(const SourceInfo &source, Connector::PostFn post, Connector::ReportFn report);
 } // namespace twitch
 

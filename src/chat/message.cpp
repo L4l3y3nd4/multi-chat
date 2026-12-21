@@ -109,6 +109,24 @@ QJsonObject textPart(const QString &text)
 	return QJsonObject{{"type", "text"}, {"text", text}};
 }
 
+QString avatarKey(const QJsonObject &message)
+{
+	if (message.contains("avatar") || message.value("channel").toString() == QLatin1String("demo"))
+		return {};
+	const QString platform = message.value("platform").toString();
+	if (platform == QLatin1String("twitch")) {
+		const QString id = message.value("authorId").toString();
+		return id.isEmpty() ? QString() : QStringLiteral("twitch:") + id;
+	}
+	if (platform == QLatin1String("kick")) {
+		// Va en la dirección de la consulta: solo lo que puede ser un slug.
+		static const QRegularExpression valid(QStringLiteral("^[a-z0-9_-]{1,64}$"));
+		const QString slug = message.value("login").toString();
+		return valid.match(slug).hasMatch() ? QStringLiteral("kick:") + slug : QString();
+	}
+	return {};
+}
+
 QJsonObject emotePart(const QString &url, const QString &name)
 {
 	return QJsonObject{{"type", "emote"}, {"url", url}, {"name", name}};
@@ -146,6 +164,10 @@ QJsonObject makeMessage(const QString &platform, const QString &channel, const Q
 		m.insert("action", true);
 	if (o.recovered)
 		m.insert("recovered", true);
+	if (o.avatar.startsWith(QLatin1String("https://")))
+		m.insert("avatar", o.avatar);
+	if (!o.login.isEmpty())
+		m.insert("login", o.login);
 	if (!o.badgeImages.isEmpty())
 		m.insert("badgeImages", o.badgeImages);
 	if (!o.replyAuthor.isEmpty())

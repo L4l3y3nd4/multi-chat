@@ -40,7 +40,11 @@
   #box.hl::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: .2em; background: var(--pc); }
   body.bg #box.hl { background: color-mix(in srgb, var(--pc) 28%, rgba(var(--bg-rgb), var(--bg-alpha))); }
 
-  .avatar { width: 2.2em; height: 2.2em; border-radius: 50%; object-fit: cover; flex: none; }
+  /* Foto de quien escribe, con el logo de la plataforma en pequeño sobre su esquina. */
+  .who { position: relative; flex: none; width: 2.2em; height: 2.2em; }
+  .avatar { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block;
+    box-shadow: 0 0 0 .08em var(--pc), 0 1px 3px #0008; }
+  .who .pf { position: absolute; right: -.25em; bottom: -.2em; width: .95em; height: .95em; margin: 0; }
   .pf { flex: none; width: 1.5em; height: 1.5em; margin-top: .05em; filter: drop-shadow(0 1px 2px #000a); }
   .pf svg { width: 100%; height: 100%; display: block; }
   .content { min-width: 0; overflow-wrap: anywhere; }
@@ -72,7 +76,7 @@ const SAMPLE = { id: 'sample', platform: 'twitch', author: 'LunaGamer', color: '
   parts: [{ type: 'text', text: 'This is a sample featured message!' }], kind: 'chat' };
 const DURATION = 300; // ms de la animación de entrada y salida
 
-let config = { size: 34, animation: 'slide', valign: 'bottom', halign: 'center', icons: true, badges: true, padY: 16, padX: 22, background: true,
+let config = { size: 34, animation: 'slide', valign: 'bottom', halign: 'center', icons: true, badges: true, avatars: false, padY: 16, padX: 22, background: true,
   style: 'solid', bgColor: '#000000', bgOpacity: 75, bgRadius: 16, bgBorderWidth: 0, bgBorderColor: '#ffffff',
   sample: false, streaming: false };
 // Lo último que mandó el plugin.
@@ -89,13 +93,16 @@ function build(m) {
   if (m.kind === 'highlight' || m.amount) box.classList.add('hl');
 
   // Foto del autor si el mensaje la trae; si no, el logo de la plataforma.
-  const avatar = safeUrl(m.avatar);
+  const avatar = config.avatars ? safeUrl(m.avatar) : null;
   if (avatar) {
+    const who = el('div', 'who');
     const img = el('img', 'avatar');
     img.alt = '';
     img.src = avatar;
-    img.onerror = () => img.replaceWith(platformIcon(m.platform));
-    box.appendChild(img);
+    img.onerror = () => who.replaceWith(platformIcon(m.platform));
+    who.appendChild(img);
+    who.appendChild(platformIcon(m.platform));
+    box.appendChild(who);
   } else {
     box.appendChild(platformIcon(m.platform));
   }

@@ -31,6 +31,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "overlay/overlay-source.hpp"
 #include "ui/chat-dock.hpp"
 #include "ui/first-run-wizard.hpp"
+#include "ui/avatar-cache.hpp"
 #include "ui/image-cache.hpp"
 #include "ui/profile-cache.hpp"
 #include "ui/ui-common.hpp"
@@ -200,6 +201,7 @@ void shutdown()
 	// Primero la voz: así ningún mensaje de los últimos que entreguen los chats se pone a la cola.
 	voice_source_shutdown();
 	ChatManager::instance().shutdown();
+	AvatarCache::instance().shutdown();
 	ImageCache::instance().shutdown();
 	ProfileCache::instance().shutdown();
 	Updater::instance().stop();

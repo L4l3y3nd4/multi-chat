@@ -6,6 +6,7 @@
 <!-- La fuente "Multichat" del plugin carga esta página y le manda los mensajes con el
      evento "multichat" (javascript_event de obs-browser):
        {type: "config", config: {...}} · {type: "message", message: {...}} · {type: "clear"}
+       · {type: "avatar", key, url} (la foto de alguien llegó después que su mensaje)
        · {type: "delete", ...} · {type: "restore", messages: [...]} (deshacer tras vaciar) -->
 <style>
   :root { --fs: 22px; --gap: 5px; --pad-y: 6px; --pad-x: 10px; --msg-py: 5px; --msg-px: 11px; --bg-rgb: 0, 0, 0; --bg-alpha: .6; --bg-radius: 9px; --bg-bw: 0px; --bg-brgb: 255, 255, 255;
@@ -24,6 +25,10 @@
   .msg.hl { border-left: 4px solid var(--pc); padding-left: max(0px, calc(var(--msg-px) - 2px)); }
   body.bg .msg.hl { background: color-mix(in srgb, var(--pc) 30%, rgba(var(--bg-rgb), var(--bg-alpha))); }
   .sys { font-size: .8em; opacity: .85; font-style: italic; }
+  /* Foto de perfil de quien escribe: solo con la casilla de la fuente activada. */
+  .avatar { display: none; width: 1.5em; height: 1.5em; border-radius: 50%; object-fit: cover; vertical-align: middle;
+    margin: -.3em .3em -.2em 0; }
+  body.avatars .avatar { display: inline-block; }
   .pf { display: inline-block; vertical-align: -.15em; margin-right: .3em; filter: drop-shadow(0 1px 2px #000a); }
   .pf svg { width: 1em; height: 1em; display: block; }
   .badge { display: inline-block; font-size: .55em; font-weight: 800; padding: .1em .4em; margin-right: .35em;
@@ -189,6 +194,7 @@ function renderPaid(m, paid) {
   for (const [name, value] of [['--ph', paid.header], ['--pb', paid.body], ['--pht', paid.headerText], ['--pbt', paid.bodyText]])
     row.style.setProperty(name, value);
   const head = el('div', 'paid-h');
+  addAvatar(row, head, m);
   head.appendChild(platformIcon(m.platform));
   renderBadges(head, m, config);
   head.appendChild(el('span', 'author', m.author));
@@ -325,6 +331,26 @@ function renderReply(m) {
   return reply;
 }
 
+// La foto va antes del logo de la plataforma. Si aún no se sabe (Twitch y Kick la piden aparte), la
+// fila guarda la clave para ponerla cuando llegue el evento "avatar".
+function addAvatar(row, parent, m) {
+  const img = avatarImage(m.avatar);
+  if (img) parent.appendChild(img);
+  else if (typeof m.akey === 'string' && m.akey) row.dataset.akey = m.akey;
+}
+
+function lateAvatar(key, url) {
+  if (typeof key !== 'string' || !key) return;
+  for (const row of list.children) {
+    if (row.dataset.akey !== key) continue;
+    delete row.dataset.akey;
+    const icon = row.querySelector('.pf');
+    const img = avatarImage(url);
+    if (icon && img) icon.before(img);
+  }
+  trimOverflow();
+}
+
 function render(m) {
   const paid = paidOf(m);
   if (paid) return renderPaid(m, paid);
@@ -335,6 +361,7 @@ function render(m) {
   row.style.setProperty('--pc', accentOf(m));
   if (m.system) row.appendChild(el('div', 'sys', m.system));
   if (m.reply && typeof m.reply.author === 'string' && config.replies !== false) row.appendChild(renderReply(m));
+  addAvatar(row, row, m);
   row.appendChild(platformIcon(m.platform));
   if (first) row.appendChild(el('span', 'first-tag', config.firstLabel || 'NEW'));
   renderBadges(row, m, config);
@@ -481,6 +508,7 @@ function applyConfig(c) {
   document.body.classList.toggle('top', config.align === 'top');
   document.body.classList.toggle('noicons', !config.icons);
   document.body.classList.toggle('nobadges', !config.badges);
+  document.body.classList.toggle('avatars', !!config.avatars);
   document.body.classList.toggle('clock', !!config.clock);
   document.body.classList.toggle('clock-bottom', config.clockPosition === 'bottom');
   updateClock();
@@ -525,7 +553,8 @@ window.addEventListener('multichat', e => {
     if (!data.message.pinned) add(data.message);
     const paid = paidOf(data.message);
     if (paid) pin(data.message, paid);
-  } else if (data.type === 'delete') removeDeleted(data);
+  } else if (data.type === 'avatar') lateAvatar(data.key, data.url);
+  else if (data.type === 'delete') removeDeleted(data);
   else if (data.type === 'clear') { list.textContent = ''; clearPins(); }
   else if (data.type === 'event') { applyEvent(data.event); renderEvents(); }
   else if (data.type === 'events' && Array.isArray(data.events)) {

@@ -1564,6 +1564,56 @@ private slots:
 		QCOMPARE(twitch::roomModes({{"followers-only", "-1"}, {"slow", "0"}}), QStringList());
 	}
 
+	void profilePictures()
+	{
+		// YouTube la manda con el mensaje: la miniatura más grande.
+		const QJsonObject yt = youtube::toMessage(
+			QJsonObject{{"addChatItemAction",
+				     QJsonObject{{"item",
+						  QJsonObject{{"liveChatTextMessageRenderer",
+							       QJsonObject{{"id", "y1"},
+									   {"authorName", QJsonObject{{"simpleText", "Ana"}}},
+									   {"authorPhoto",
+									    QJsonObject{{"thumbnails",
+											 QJsonArray{QJsonObject{{"url", "https://yt/s32"}},
+												    QJsonObject{{"url", "https://yt/s64"}}}}}},
+									   {"message",
+									    QJsonObject{{"runs", QJsonArray{QJsonObject{{"text", "hola"}}}}}}}}}}}}},
+			"@c");
+		QCOMPARE(yt["avatar"].toString(), QString("https://yt/s64"));
+		QVERIFY(avatarKey(yt).isEmpty()); // ya la trae: nada que consultar
+
+		// Starvios: la de la cuenta de Google vale; una dirección cualquiera, no.
+		QJsonObject row = chatRow("m9", "hola");
+		row.insert("profiles", QJsonObject{{"username", "ana"}, {"avatar_url", "https://lh3.googleusercontent.com/a/x=s96-c"}});
+		QCOMPARE(starvios::toMessage(row, "c")["avatar"].toString(), QString("https://lh3.googleusercontent.com/a/x=s96-c"));
+		row.insert("profiles", QJsonObject{{"username", "ana"}, {"avatar_url", "https://evil.example/a.png"}});
+		QVERIFY(!starvios::toMessage(row, "c").contains("avatar"));
+
+		// Twitch y Kick: se consulta aparte, por id o por slug.
+		const QJsonObject tw = twitch::toMessage(
+			twitch::parseIrc("@display-name=Ana;user-id=55;id=t1 :ana!ana@ana.tmi.twitch.tv PRIVMSG #c :hola"), "c");
+		QCOMPARE(avatarKey(tw), QString("twitch:55"));
+		const QJsonObject kk = kick::toMessage(
+			QJsonObject{{"id", "k1"}, {"content", "hola"},
+				    {"sender", QJsonObject{{"id", 7}, {"username", "Ana_Test"}, {"identity", QJsonObject{}}}}},
+			"c", {});
+		QCOMPARE(avatarKey(kk), QString("kick:ana-test"));
+		QJsonObject odd = kk;
+		odd.insert("login", "../x");
+		QVERIFY(avatarKey(odd).isEmpty());
+		QJsonObject demo = tw;
+		demo.insert("channel", "demo");
+		QVERIFY(avatarKey(demo).isEmpty());
+
+		const QHash<QString, QString> found = twitch::avatarsFromGql(QJsonObject{
+			{"data", QJsonObject{{"users", QJsonArray{QJsonObject{{"id", "55"}, {"profileImageURL", "https://cdn/a.png"}},
+								  QJsonValue::Null,
+								  QJsonObject{{"id", "56"}, {"profileImageURL", "javascript:x"}}}}}}});
+		QCOMPARE(found.size(), 1);
+		QCOMPARE(found.value("55"), QString("https://cdn/a.png"));
+	}
+
 	void kickBadgesRepliesAndEvents()
 	{
 		const kick::SubscriberBadges subs = kick::parseSubscriberBadges(QJsonArray{
