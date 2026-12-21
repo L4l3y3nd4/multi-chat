@@ -68,7 +68,7 @@ void addStyleList(obs_properties_t *props)
 	obs_property_t *style = obs_properties_add_list(props, "style", obs_module_text("Style"),
 							OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	for (const char *id : {"solid", "glass", "pill", "macos", "minimal", "line", "synthwave", "vice", "neoncity", "cyber",
-			       "retro", "glitch"})
+			       "retro", "glitch", "tag"})
 		obs_property_list_add_string(style, obs_module_text(("Style." + std::string(id)).c_str()), id);
 	obs_property_set_long_description(style, obs_module_text("Style.Help"));
 }
@@ -78,7 +78,8 @@ void addStyleList(obs_properties_t *props)
 void showBoxStyle(obs_properties_t *props, obs_data_t *settings, const std::string &prefix, bool visible)
 {
 	const std::string style = obs_data_get_string(settings, "style");
-	const bool tinted = style == "solid" || style == "glass" || style == "pill" || style == "macos";
+	const bool tinted = style == "solid" || style == "glass" || style == "pill" || style == "macos" ||
+			    style == "tag";
 	const bool rounded = style != "pill" && style != "cyber";
 	const std::string color = prefix.empty() ? "bg_color" : prefix + "color";
 	auto show = [&](const std::string &key, bool on) {

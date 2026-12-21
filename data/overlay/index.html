@@ -344,9 +344,9 @@ function lateAvatar(key, url) {
   for (const row of list.children) {
     if (row.dataset.akey !== key) continue;
     delete row.dataset.akey;
-    const icon = row.querySelector('.pf');
+    const head = row.querySelector('.head, .paid-h .pf');
     const img = avatarImage(url);
-    if (icon && img) icon.before(img);
+    if (head && img) head.before(img);
   }
   trimOverflow();
 }
@@ -362,15 +362,19 @@ function render(m) {
   if (m.system) row.appendChild(el('div', 'sys', m.system));
   if (m.reply && typeof m.reply.author === 'string' && config.replies !== false) row.appendChild(renderReply(m));
   addAvatar(row, row, m);
-  row.appendChild(platformIcon(m.platform));
-  if (first) row.appendChild(el('span', 'first-tag', config.firstLabel || 'NEW'));
-  renderBadges(row, m, config);
-  if (m.amount) row.appendChild(el('span', 'amount', m.amount));
+  // Logo, insignias y nombre van juntos en .head: en línea con el texto, salvo en el estilo
+  // "Etiqueta", que los pone como una etiqueta encima de la barra del mensaje.
+  const head = el('span', 'head');
+  head.appendChild(platformIcon(m.platform));
+  if (first) head.appendChild(el('span', 'first-tag', config.firstLabel || 'NEW'));
+  renderBadges(head, m, config);
+  if (m.amount) head.appendChild(el('span', 'amount', m.amount));
   const author = el('span', 'author', m.author);
   author.style.color = authorColor(config, m);
-  row.appendChild(author);
+  head.appendChild(author);
+  row.appendChild(head);
   if (m.parts && m.parts.length) {
-    row.appendChild(document.createTextNode(m.action ? ' ' : ': '));
+    row.appendChild(el('span', 'sep', m.action ? ' ' : ': '));
     row.appendChild(renderBody(m, author.style.color));
   }
   return row;

@@ -157,3 +157,36 @@ body.outline :is(.badge, .amount) { -webkit-text-stroke: 0; }
 [data-style="vice"] body.bg :is(#clock, #box) .bar { background: linear-gradient(to top, #ff3d9a, #ff8a3d); box-shadow: none; }
 [data-style="vice"] body.bg #box .total { border-color: rgba(255, 92, 170, 0.6); }
 [data-style="vice"] body.bg #box .name { font-family: "Saira Semi Condensed", "Arial Narrow", sans-serif; color: #ff4fa3; letter-spacing: 0.14em; }
+
+/* Etiqueta: la foto de quien escribe a la izquierda, el nombre en una etiqueta clara y el mensaje
+   en una barra del color elegido. Sin foto (casilla apagada o persona sin foto) queda la etiqueta
+   y la barra. En el reloj y los espectadores se ve como Sólido. */
+[data-style="tag"] body.bg:not(.h) :is(.msg:not(.paid), #box) { background: none; border: 0; padding: 0; border-radius: 0; overflow: visible; }
+[data-style="tag"] body.bg:not(.h) .msg:not(.paid) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  justify-items: start; border-left: 0; }
+[data-style="tag"] body.bg:not(.h) .msg:not(.paid) > :is(.sys, .reply) { grid-column: 2; padding-left: .5em; }
+[data-style="tag"] body.bg:not(.h) .msg:not(.paid) > .avatar { grid-column: 1; grid-row: span 3; align-self: end; width: 2.6em; height: 2.6em;
+  margin: 0 -.45em 0 0; position: relative; z-index: 1; box-shadow: 0 0 0 .1em #fff, 0 2px 6px #0009; }
+[data-style="tag"] body.bg:not(.h) .msg:not(.paid) > :is(.head, .body) { grid-column: 2; }
+[data-style="tag"] body.bg:not(.h) .msg > .sep { display: none; }
+[data-style="tag"] body.bg:not(.h) :is(.msg:not(.paid) > .head, #box .head) { display: inline-flex; align-items: center; gap: 0 .3em; flex-wrap: wrap;
+  background: #fff; color: #14141a; padding: .08em .6em .08em .85em; margin-left: .15em; border-radius: var(--bg-radius, .25em);
+  font-size: .72em; text-shadow: none; box-shadow: 0 2px 5px #0006; position: relative; }
+[data-style="tag"] body.bg:not(.h) :is(.msg.hl > .head, #box.hl .head) { background: #ffd23f; }
+[data-style="tag"] body.bg:not(.h) :is(.msg:not(.paid), #box) .author { color: #14141a !important; text-shadow: none; }
+[data-style="tag"] body.bg:not(.h) :is(.msg:not(.paid) > .head, #box .head) .pf { margin-right: 0; filter: none; }
+[data-style="tag"] body.bg:not(.h) :is(.msg:not(.paid) > .body, #box .text) { display: block; background: rgba(var(--bg-rgb), var(--bg-alpha)); color: #fff;
+  padding: .22em .75em .26em .95em; border-radius: var(--bg-radius, .25em); font-weight: 700; box-shadow: 0 2px 6px #0007; }
+[data-style="tag"] body.bg:not(.h) .msg.hl > .body { box-shadow: inset .22em 0 0 var(--pc), 0 2px 6px #0007; }
+[data-style="tag"] body.bg:not(.h) :is(.msg:not(.paid), #box)::after { content: none; }
+/* Destacado: la foto (o el logo de la plataforma en un círculo) se monta sobre la etiqueta y la barra. */
+[data-style="tag"] body.bg:not(.h) #box { align-items: center; gap: 0; }
+[data-style="tag"] body.bg:not(.h) #box.hl::before { content: none; }
+[data-style="tag"] body.bg:not(.h) #box > :is(.who, .pf) { width: 3em; height: 3em; margin: 0 -.55em 0 0; position: relative; z-index: 1; }
+[data-style="tag"] body.bg:not(.h) #box > .pf { box-sizing: border-box; padding: .65em; border-radius: 50%; background: #14141a;
+  box-shadow: 0 0 0 .08em #fff, 0 2px 6px #0009; filter: none; }
+[data-style="tag"] body.bg:not(.h) #box .who .avatar { box-shadow: 0 0 0 .08em #fff, 0 2px 6px #0009; }
+[data-style="tag"] body.bg:not(.h) #box .content { display: flex; flex-direction: column; align-items: flex-start; }
+[data-style="tag"] body.bg:not(.h) #box .text { margin-top: 0; }
+[data-style="tag"] body.bg:not(.h) #box :is(.sys, .reply) { padding-left: .6em; }
+[data-style="tag"] body.bg:not(.h) :is(.msg:not(.paid) > .head, #box .head) .badge { color: #fff; }
