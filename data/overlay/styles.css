@@ -165,7 +165,7 @@ body.outline :is(.badge, .amount) { -webkit-text-stroke: 0; }
 [data-style="tag"] body.bg:not(.h) .msg:not(.paid) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
   justify-items: start; border-left: 0; }
 [data-style="tag"] body.bg:not(.h) .msg:not(.paid) > :is(.sys, .reply) { grid-column: 2; padding-left: .5em; }
-[data-style="tag"] body.bg:not(.h) .msg:not(.paid) > .avatar { grid-column: 1; grid-row: span 3; align-self: end; width: 2.6em; height: 2.6em;
+[data-style="tag"] body.bg:not(.h) .msg:not(.paid) > .avatar { grid-column: 1; grid-row: span 3; align-self: end; width: calc(2.6em * var(--avs, 1)); height: calc(2.6em * var(--avs, 1));
   margin: 0 -.45em 0 0; position: relative; z-index: 1; box-shadow: 0 0 0 .1em #fff, 0 2px 6px #0009; }
 [data-style="tag"] body.bg:not(.h) .msg:not(.paid) > :is(.head, .body) { grid-column: 2; }
 [data-style="tag"] body.bg:not(.h) .msg > .sep { display: none; }
@@ -182,11 +182,31 @@ body.outline :is(.badge, .amount) { -webkit-text-stroke: 0; }
 /* Destacado: la foto (o el logo de la plataforma en un círculo) se monta sobre la etiqueta y la barra. */
 [data-style="tag"] body.bg:not(.h) #box { align-items: center; gap: 0; }
 [data-style="tag"] body.bg:not(.h) #box.hl::before { content: none; }
-[data-style="tag"] body.bg:not(.h) #box > :is(.who, .pf) { width: 3em; height: 3em; margin: 0 -.55em 0 0; position: relative; z-index: 1; }
-[data-style="tag"] body.bg:not(.h) #box > .pf { box-sizing: border-box; padding: .65em; border-radius: 50%; background: #14141a;
+[data-style="tag"] body.bg:not(.h) #box > :is(.who, .pf) { width: calc(3em * var(--avs, 1)); height: calc(3em * var(--avs, 1)); margin: 0 -.55em 0 0; position: relative; z-index: 1; }
+[data-style="tag"] body.bg:not(.h) #box > .pf { box-sizing: border-box; padding: calc(.65em * var(--avs, 1)); border-radius: var(--avr, 50%); background: #14141a;
   box-shadow: 0 0 0 .08em #fff, 0 2px 6px #0009; filter: none; }
 [data-style="tag"] body.bg:not(.h) #box .who .avatar { box-shadow: 0 0 0 .08em #fff, 0 2px 6px #0009; }
 [data-style="tag"] body.bg:not(.h) #box .content { display: flex; flex-direction: column; align-items: flex-start; }
 [data-style="tag"] body.bg:not(.h) #box .text { margin-top: 0; }
 [data-style="tag"] body.bg:not(.h) #box :is(.sys, .reply) { padding-left: .6em; }
 [data-style="tag"] body.bg:not(.h) :is(.msg:not(.paid) > .head, #box .head) .badge { color: #fff; }
+/* Etiqueta con la foto a la derecha: todo en espejo. */
+[data-style="tag"] body.bg:not(.h).avatars.av-right .msg:not(.paid) { grid-template-columns: minmax(0, max-content) auto; justify-items: end; }
+[data-style="tag"] body.bg:not(.h).avatars.av-right .msg:not(.paid) > .avatar { grid-column: 2; grid-row: 1 / span 3; margin: 0 0 0 -.45em; float: none; }
+[data-style="tag"] body.bg:not(.h).avatars.av-right .msg:not(.paid) > :is(.head, .body, .sys, .reply) { grid-column: 1; }
+[data-style="tag"] body.bg:not(.h).avatars.av-right .msg:not(.paid) > :is(.sys, .reply) { padding: 0 .5em 0 0; }
+[data-style="tag"] body.bg:not(.h).avatars.av-right .msg:not(.paid) > .head { margin: 0 .15em 0 0; padding: .08em .85em .08em .6em; }
+[data-style="tag"] body.bg:not(.h).avatars.av-right .msg:not(.paid) > .body { padding: .22em .95em .26em .75em; }
+[data-style="tag"] body.bg:not(.h).av-right #box > :is(.who, .pf) { margin: 0 0 0 -.55em; }
+[data-style="tag"] body.bg:not(.h).av-right #box .content { align-items: flex-end; }
+[data-style="tag"] body.bg:not(.h).av-right #box .head { margin: 0 .15em 0 0; padding: .08em .85em .08em .6em; }
+[data-style="tag"] body.bg:not(.h).av-right #box .text { padding: .22em .95em .26em .75em; }
+/* Etiqueta con la foto arriba: la foto se monta sobre el borde de la etiqueta. */
+[data-style="tag"] body.bg:not(.h).avatars.av-top .msg:not(.paid) { grid-template-columns: minmax(0, 1fr); }
+[data-style="tag"] body.bg:not(.h).avatars.av-top .msg:not(.paid) > :is(.avatar, .head, .body, .sys, .reply) { grid-column: 1; grid-row: auto; }
+[data-style="tag"] body.bg:not(.h).avatars.av-top .msg:not(.paid) > .avatar { display: block; margin: 0 0 -.3em .5em; align-self: auto; }
+[data-style="tag"] body.bg:not(.h).av-top #box > :is(.who, .pf) { margin: 0 0 -.4em; }
+[data-style="tag"] body.bg:not(.h).av-top #box .content { align-items: center; }
+[data-style="tag"] body.bg:not(.h).av-top #box .head { margin-left: 0; }
+[data-style="tag"] body.bg:not(.h).avatars.av-top .msg:not(.paid) > .head { z-index: 2; }
+[data-style="tag"] body.bg:not(.h).av-top #box .content { position: relative; z-index: 2; }

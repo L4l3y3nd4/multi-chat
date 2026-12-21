@@ -32,6 +32,11 @@ void showBadgeOptions(obs_properties_t *props, obs_data_t *settings)
 	for (const char *key : {"badge_style", "badge_set"})
 		if (obs_property_t *p = obs_properties_get(props, key))
 			obs_property_set_visible(p, on);
+	// Lo mismo con cómo se acomoda la foto.
+	const bool avatars = obs_data_get_bool(settings, "avatars");
+	for (const char *key : {"avatar_pos", "avatar_size", "avatar_shape"})
+		if (obs_property_t *p = obs_properties_get(props, key))
+			obs_property_set_visible(p, avatars);
 }
 
 void addBoxStyle(obs_properties_t *props, const std::string &prefix)
@@ -363,6 +368,18 @@ void addBadgeGroup(obs_properties_t *props)
 	addBadgeOptions(group);
 	obs_property_t *avatars = obs_properties_add_bool(group, "avatars", obs_module_text("Source.Avatars"));
 	obs_property_set_long_description(avatars, obs_module_text("Source.Avatars.Help"));
+	// Cómo se acomoda la foto: dónde va, su tamaño y su forma.
+	auto list = [&](const char *key, const char *text, const char *prefix, std::initializer_list<const char *> ids) {
+		obs_property_t *p = obs_properties_add_list(group, key, obs_module_text(text), OBS_COMBO_TYPE_LIST,
+							    OBS_COMBO_FORMAT_STRING);
+		for (const char *id : ids)
+			obs_property_list_add_string(p, obs_module_text((std::string(prefix) + id).c_str()), id);
+		return p;
+	};
+	obs_property_t *pos = list("avatar_pos", "Source.AvatarPos", "Source.AvatarPos.", {"left", "right", "top"});
+	obs_property_set_long_description(pos, obs_module_text("Source.AvatarPos.Help"));
+	list("avatar_size", "Source.AvatarSize", "Source.AvatarSize.", {"small", "medium", "large", "xlarge"});
+	list("avatar_shape", "Source.AvatarShape", "Source.AvatarShape.", {"circle", "rounded", "square"});
 }
 
 // The switch that reveals the "More options" group; it sits right before that group.

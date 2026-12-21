@@ -26,9 +26,13 @@
   body.bg .msg.hl { background: color-mix(in srgb, var(--pc) 30%, rgba(var(--bg-rgb), var(--bg-alpha))); }
   .sys { font-size: .8em; opacity: .85; font-style: italic; }
   /* Foto de perfil de quien escribe: solo con la casilla de la fuente activada. */
-  .avatar { display: none; width: 1.5em; height: 1.5em; border-radius: 50%; object-fit: cover; vertical-align: middle;
-    margin: -.3em .3em -.2em 0; }
+  .avatar { display: none; width: calc(1.5em * var(--avs, 1)); height: calc(1.5em * var(--avs, 1)); border-radius: var(--avr, 50%);
+    object-fit: cover; vertical-align: middle; margin: -.3em .3em -.2em 0; }
   body.avatars .avatar { display: inline-block; }
+  /* A la derecha o arriba del mensaje (en horizontal siempre va antes del nombre). */
+  body.avatars.av-right:not(.h) .msg > .avatar, body.avatars.av-right:not(.h) .paid-h > .avatar { float: right; margin: 0 0 0 .4em; }
+  body.avatars.av-right:not(.h) .msg { display: flow-root; }
+  body.avatars.av-top:not(.h) .msg > .avatar, body.avatars.av-top:not(.h) .paid-h > .avatar { display: block; margin: 0 0 .2em; }
   .pf { display: inline-block; vertical-align: -.15em; margin-right: .3em; filter: drop-shadow(0 1px 2px #000a); }
   .pf svg { width: 1em; height: 1em; display: block; }
   .badge { display: inline-block; font-size: .55em; font-weight: 800; padding: .1em .4em; margin-right: .35em;
@@ -513,6 +517,7 @@ function applyConfig(c) {
   document.body.classList.toggle('noicons', !config.icons);
   document.body.classList.toggle('nobadges', !config.badges);
   document.body.classList.toggle('avatars', !!config.avatars);
+  applyAvatarLayout(config);
   document.body.classList.toggle('clock', !!config.clock);
   document.body.classList.toggle('clock-bottom', config.clockPosition === 'bottom');
   updateClock();

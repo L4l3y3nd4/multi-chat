@@ -109,6 +109,18 @@ function el(tag, cls, text) {
   return e;
 }
 
+// Cómo se acomoda la foto de perfil: posición (clase av-right / av-top), tamaño (--avs) y forma (--avr).
+function applyAvatarLayout(c) {
+  const body = document.body, root = document.documentElement.style;
+  const pos = c.avatarPos === 'right' || c.avatarPos === 'top' ? c.avatarPos : 'left';
+  body.classList.toggle('av-right', pos === 'right');
+  body.classList.toggle('av-top', pos === 'top');
+  const sizes = { small: 0.75, medium: 1, large: 1.4, xlarge: 1.9 };
+  root.setProperty('--avs', String(Object.prototype.hasOwnProperty.call(sizes, c.avatarSize) ? sizes[c.avatarSize] : 1));
+  root.setProperty('--avr', c.avatarShape === 'square' ? '0' : c.avatarShape === 'rounded' ? '22%' : '50%');
+}
+
+
 // La foto de perfil de quien escribe (m.avatar), o null. Si no carga, se quita sin dejar hueco.
 function avatarImage(url) {
   const src = safeUrl(url);

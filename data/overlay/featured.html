@@ -41,8 +41,10 @@
   body.bg #box.hl { background: color-mix(in srgb, var(--pc) 28%, rgba(var(--bg-rgb), var(--bg-alpha))); }
 
   /* Foto de quien escribe, con el logo de la plataforma en pequeño sobre su esquina. */
-  .who { position: relative; flex: none; width: 2.2em; height: 2.2em; }
-  .avatar { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block;
+  .who { position: relative; flex: none; width: calc(2.2em * var(--avs, 1)); height: calc(2.2em * var(--avs, 1)); }
+  body.av-right #box { flex-direction: row-reverse; }
+  body.av-top #box { flex-direction: column; align-items: center; text-align: center; }
+  .avatar { width: 100%; height: 100%; border-radius: var(--avr, 50%); object-fit: cover; display: block;
     box-shadow: 0 0 0 .08em var(--pc), 0 1px 3px #0008; }
   .who .pf { position: absolute; right: -.25em; bottom: -.2em; width: .95em; height: .95em; margin: 0; }
   .pf { flex: none; width: 1.5em; height: 1.5em; margin-top: .05em; filter: drop-shadow(0 1px 2px #000a); }
@@ -209,6 +211,7 @@ function applyConfig(c) {
   body.classList.toggle('bg', !!config.background);
   body.classList.toggle('noicons', !config.icons);
   body.classList.toggle('nobadges', !config.badges);
+  applyAvatarLayout(config.avatars ? config : {});
   update();
 }
 

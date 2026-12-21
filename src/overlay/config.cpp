@@ -37,6 +37,12 @@ void applyDefaults(obs_data_t *settings, Kind kind)
 		else
 			obs_data_set_default_string(settings, key, std::get<std::string>(setting.value).c_str());
 	}
+	// Cómo se acomoda la foto de perfil: no lo tocan los diseños guardados.
+	if (kind == Kind::Chat || kind == Kind::Featured) {
+		obs_data_set_default_string(settings, "avatar_pos", "left");
+		obs_data_set_default_string(settings, "avatar_size", "medium");
+		obs_data_set_default_string(settings, "avatar_shape", "circle");
+	}
 }
 
 void applySetting(obs_data_t *settings, const overlay::Setting &setting)
@@ -127,6 +133,9 @@ QJsonObject readConfig(Kind kind, obs_data_t *settings)
 			{"icons", obs_data_get_bool(settings, "icons")},
 			{"badges", obs_data_get_bool(settings, "badges")},
 			{"avatars", obs_data_get_bool(settings, "avatars")},
+			{"avatarPos", obs_data_get_string(settings, "avatar_pos")},
+			{"avatarSize", obs_data_get_string(settings, "avatar_size")},
+			{"avatarShape", obs_data_get_string(settings, "avatar_shape")},
 			{"badgeStyle", obs_data_get_string(settings, "badge_style")},
 			{"badgeSet", obs_data_get_string(settings, "badge_set")},
 			{"padY", (int)obs_data_get_int(settings, "pad_y")},
@@ -184,6 +193,9 @@ QJsonObject readConfig(Kind kind, obs_data_t *settings)
 		{"icons", obs_data_get_bool(settings, "icons")},
 		{"badges", obs_data_get_bool(settings, "badges")},
 		{"avatars", obs_data_get_bool(settings, "avatars")},
+		{"avatarPos", obs_data_get_string(settings, "avatar_pos")},
+		{"avatarSize", obs_data_get_string(settings, "avatar_size")},
+		{"avatarShape", obs_data_get_string(settings, "avatar_shape")},
 		{"badgeStyle", obs_data_get_string(settings, "badge_style")},
 		{"badgeSet", obs_data_get_string(settings, "badge_set")},
 		{"replies", obs_data_get_bool(settings, "replies")},
