@@ -3,6 +3,20 @@
 Each `## <version>` section becomes the description of that release, and the plugin's updater shows
 its items before installing (the Spanish ones when OBS is in Spanish, the English ones otherwise).
 
+## 2.6.0
+
+### Español
+
+- **Nuevo:** foto de perfil de quien escribe, en la fuente de chat, en el chat destacado y en el dock. Se activa con la casilla «Foto de perfil de quien escribe» (en «Logos e insignias» de cada fuente, y en el engranaje del dock). Funciona con Twitch, Kick, YouTube, TikTok y Starvios.
+- **Nuevo:** puedes acomodar la foto en cada fuente: a la izquierda, a la derecha o arriba del mensaje; en cuatro tamaños; y en círculo, cuadrada redondeada o cuadrada.
+- **Nuevo:** estilo «Etiqueta» para el chat y el destacado: la foto grande, el nombre en una etiqueta clara y el mensaje en una barra del color que elijas.
+
+### English
+
+- **New:** profile picture of who writes, in the chat source, the featured chat and the dock. Turn it on with the "Profile picture of who writes" checkbox (under "Logos and badges" in each source, and in the dock's gear menu). Works with Twitch, Kick, YouTube, TikTok and Starvios.
+- **New:** you can arrange the picture in each source: left, right or above the message; four sizes; circle, rounded square or square.
+- **New:** "Name tag" style for the chat and the featured chat: a large picture, the name in a light tag and the message in a bar of the color you choose.
+
 ## 2.5.9
 
 ### Español
