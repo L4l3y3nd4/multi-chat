@@ -68,6 +68,8 @@ struct VoiceSettings {
 	int maxLength = 200;        // characters of the content, the author not counted
 	QString soundFile;          // WAV for the notification sound; empty = the built-in chime
 	int soundCooldownMs = 1500; // at most one sound per this interval
+	// StreamElements voices ("se:…"): the key taken from the StreamElements JWT (never the JWT).
+	QString streamElementsKey;
 	// Per platform: the mode ("read", "sound", "both"; missing = `mode`) and whose messages
 	// ("events", "mods", "mods_events"; missing = everyone).
 	QMap<QString, QString> platformModes;

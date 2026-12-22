@@ -126,6 +126,7 @@ VoiceSettings VoiceSettings::fromJson(const QJsonObject &json)
 	v.maxLength = std::clamp(json.value("maxLength").toInt(v.maxLength), kMinMaxLength, kMaxMaxLength);
 	v.soundFile = json.value("soundFile").toString();
 	v.soundCooldownMs = std::clamp(json.value("soundCooldown").toInt(v.soundCooldownMs), 0, kMaxCooldownMs);
+	v.streamElementsKey = json.value("streamElementsKey").toString().trimmed();
 	const QJsonObject modes = json.value("platformModes").toObject();
 	for (auto it = modes.begin(); it != modes.end(); ++it) {
 		const QString m = it.value().toString();
@@ -164,6 +165,7 @@ QJsonObject VoiceSettings::toJson() const
 			   {"maxLength", maxLength},
 			   {"soundFile", soundFile},
 			   {"soundCooldown", soundCooldownMs},
+			   {"streamElementsKey", streamElementsKey},
 			   {"platformModes", QJsonObject::fromVariantMap(toVariantMap(platformModes))},
 			   {"platformWho", QJsonObject::fromVariantMap(toVariantMap(platformWho))}};
 }
@@ -173,6 +175,7 @@ bool VoiceSettings::operator==(const VoiceSettings &o) const
 	return enabled == o.enabled && mode == o.mode && voice == o.voice && ratePercent == o.ratePercent &&
 	       readAuthor == o.readAuthor && featuredOnly == o.featuredOnly && supportOnly == o.supportOnly && mutedPlatforms == o.mutedPlatforms && maxLength == o.maxLength &&
 	       soundFile == o.soundFile && soundCooldownMs == o.soundCooldownMs &&
+	       streamElementsKey == o.streamElementsKey &&
 	       platformModes == o.platformModes && platformWho == o.platformWho;
 }
 

@@ -15,6 +15,7 @@
 #include "../updater.hpp"
 #include "../platforms-registry.hpp"
 #include "../tts/speech-backend.hpp"
+#include "../tts/streamelements-voice.hpp"
 #include "../tts/voice-source.hpp"
 
 #include <QApplication>
@@ -390,7 +391,21 @@ private:
 		voice_->addItem(i18n::tr("Voice.DefaultVoice"), QString());
 		for (const tts::VoiceInfo &info : tts::availableVoices())
 			voice_->addItem(info.name, info.id);
+		voice_->insertSeparator(voice_->count());
+		for (const tts::VoiceInfo &info : tts::streamelements::voices())
+			voice_->addItem(info.name, info.id);
 		form->addRow(i18n::tr("Voice.Voice"), voice_);
+		// Voces de StreamElements: piden el token (se guarda solo la clave que contiene).
+		seToken_ = new QLineEdit(page);
+		seToken_->setEchoMode(QLineEdit::Password);
+		seToken_->setClearButtonEnabled(true);
+		seToken_->setPlaceholderText(i18n::tr("Voice.SEToken.Placeholder"));
+		seToken_->setToolTip(i18n::tr("Voice.SEToken.Help"));
+		seTokenHelp_ = new QLabel(i18n::tr("Voice.SEToken.Help"), page);
+		seTokenHelp_->setWordWrap(true);
+		seTokenHelp_->setForegroundRole(QPalette::PlaceholderText);
+		form->addRow(i18n::tr("Voice.SEToken"), seToken_);
+		form->addRow(QString(), seTokenHelp_);
 		auto *rateRow = new QWidget(page);
 		auto *rateLayout = new QHBoxLayout(rateRow);
 		rateLayout->setContentsMargins(0, 0, 0, 0);
@@ -411,6 +426,7 @@ private:
 		readAuthor_ = new QCheckBox(i18n::tr("Voice.ReadAuthor"), page);
 		layout->addWidget(readAuthor_);
 		readWidgets_ = {voice_, rateRow, maxLength_, readAuthor_};
+		seTokenLabel_ = form->labelForField(seToken_);
 		featuredOnly_ = new QCheckBox(i18n::tr("Voice.FeaturedOnly"), page);
 		featuredOnly_->setToolTip(i18n::tr("Voice.FeaturedOnly.Help"));
 		layout->addWidget(featuredOnly_);
@@ -493,7 +509,11 @@ private:
 		});
 		connect(soundFile_, &QLineEdit::textChanged, this, changed);
 		connect(soundCooldown_, &QSpinBox::valueChanged, this, changed);
-		connect(voice_, &QComboBox::currentIndexChanged, this, changed);
+		connect(voice_, &QComboBox::currentIndexChanged, this, [this, changed] {
+			updateVoiceVisibility();
+			changed();
+		});
+		connect(seToken_, &QLineEdit::editingFinished, this, changed);
 		connect(rate_, &QSlider::valueChanged, this, [this, changed](int value) {
 			rateValue_->setText(QStringLiteral("%1 %").arg(value));
 			changed();
@@ -555,6 +575,7 @@ private:
 			voiceIndex = voice_->count() - 1;
 		}
 		voice_->setCurrentIndex(voiceIndex);
+		seToken_->setText(v.streamElementsKey);
 		rate_->setValue(v.ratePercent);
 		rateValue_->setText(QStringLiteral("%1 %").arg(v.ratePercent));
 		maxLength_->setValue(v.maxLength);
@@ -587,6 +608,10 @@ private:
 			w->setVisible(sound);
 		for (QWidget *w : std::as_const(readWidgets_))
 			w->setVisible(reading);
+		const bool se = reading && tts::streamelements::isVoice(voice_->currentData().toString());
+		for (QWidget *w : {static_cast<QWidget *>(seToken_), static_cast<QWidget *>(seTokenHelp_), seTokenLabel_})
+			if (w)
+				w->setVisible(se);
 	}
 
 	void applyTwitchField(const QString &key)
@@ -610,6 +635,7 @@ private:
 		v.enabled = voiceEnabled_->isChecked();
 		v.mode = tts::voiceModeFromString(voiceMode_->currentData().toString());
 		v.voice = voice_->currentData().toString();
+		v.streamElementsKey = tts::streamelements::keyFromJwt(seToken_->text());
 		v.ratePercent = rate_->value();
 		v.readAuthor = readAuthor_->isChecked();
 		v.featuredOnly = featuredOnly_->isChecked();
@@ -939,6 +965,9 @@ private:
 	QTimer filtersTimer_;
 	QCheckBox *voiceEnabled_ = nullptr;
 	QComboBox *voiceMode_ = nullptr;
+	QLineEdit *seToken_ = nullptr;
+	QLabel *seTokenHelp_ = nullptr;
+	QWidget *seTokenLabel_ = nullptr;
 	QMap<QString, QComboBox *> platformModes_;
 	QMap<QString, QComboBox *> platformWho_;
 	QLineEdit *soundFile_ = nullptr;

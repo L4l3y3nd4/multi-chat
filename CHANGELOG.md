@@ -3,6 +3,16 @@
 Each `## <version>` section becomes the description of that release, and the plugin's updater shows
 its items before installing (the Spanish ones when OBS is in Spanish, the English ones otherwise).
 
+## 2.6.0.2
+
+### Español
+
+- **Voces de StreamElements:** en Configuración → Voz se pueden elegir las voces de StreamElements (Enrique, Conchita, Lucía, Miguel, Penélope, Mia, Brian…). Piden el JWT Token de StreamElements, del que solo se guarda la clave de voz. Si StreamElements no responde, se lee con la voz del sistema.
+
+### English
+
+- **StreamElements voices:** Settings → Voice can use the StreamElements voices (Enrique, Conchita, Lucía, Miguel, Penélope, Mia, Brian…). They need the StreamElements JWT Token, of which only the voice key is saved. If StreamElements does not answer, the system voice reads instead.
+
 ## 2.6.0.1
 
 ### Español

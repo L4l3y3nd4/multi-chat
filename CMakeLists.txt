@@ -80,6 +80,11 @@ target_sources(
     src/tts/notification-sound.hpp
     src/tts/pcm.hpp
     src/tts/speech-backend.hpp
+    src/tts/speech-backend-se.cpp
+    src/tts/speech-backend-se.hpp
+    src/tts/streamelements-voice.cpp
+    src/tts/streamelements-voice.hpp
+    src/tts/third_party/minimp3.h
     src/tts/speech-text.cpp
     src/tts/speech-text.hpp
     src/tts/voice-engine.cpp

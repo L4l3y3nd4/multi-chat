@@ -8,6 +8,8 @@
 // espera a su hilo. Al terminar ese destructor nadie más puede usar la fuente.
 
 #include "voice-source.hpp"
+#include "speech-backend-se.hpp"
+#include "streamelements-voice.hpp"
 #include "notification-sound.hpp"
 #include "voice-engine.hpp"
 #include "speech-text.hpp"
@@ -77,7 +79,7 @@ bool collectionReady = false; // a scene collection is loaded (between CHANGED a
 std::unique_ptr<tts::VoiceEngine> makeEngine(obs_source_t *self)
 {
 	tts::VoiceEngineConfig config;
-	config.backendFactory = [] { return tts::createSpeechBackend(); };
+	config.backendFactory = [] { return tts::createVoiceBackend(); };
 	config.clockNs = [] { return os_gettime_ns(); };
 	config.sink = [self](const tts::AudioChunk &chunk) {
 		obs_source_audio audio = {};
@@ -158,6 +160,7 @@ void applySettings(VoiceSource *s, const tts::VoiceSettings &settings)
 	std::lock_guard<std::mutex> lock(sourcesMutex);
 	s->options = std::move(options);
 	s->settings = settings;
+	tts::streamelements::setKey(settings.streamElementsKey);
 	s->cooldownMs = std::max(0, settings.soundCooldownMs);
 	if (reloadSound) {
 		s->sound = std::move(sound);
