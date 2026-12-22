@@ -175,6 +175,11 @@ public:
 				if (QLineEdit *edit = twitchFields_.value(key); edit && !edit->isModified())
 					edit->setText(ChatManager::instance().twitchSetting(key));
 		});
+		auto *emotes = new QCheckBox(i18n::tr("Settings.ThirdPartyEmotes"), chatsPage);
+		emotes->setToolTip(i18n::tr("Settings.ThirdPartyEmotes.Help"));
+		emotes->setChecked(ChatManager::instance().thirdPartyEmotes());
+		connect(emotes, &QCheckBox::toggled, this, [](bool on) { ChatManager::instance().setThirdPartyEmotes(on); });
+		chatsPageLayout->addWidget(emotes);
 		chatsPageLayout->addStretch(1);
 
 		// Shortcuts that used to be Tools menu entries or a text telling where to click.
@@ -406,6 +411,12 @@ private:
 		readAuthor_ = new QCheckBox(i18n::tr("Voice.ReadAuthor"), page);
 		layout->addWidget(readAuthor_);
 		readWidgets_ = {voice_, rateRow, maxLength_, readAuthor_};
+		featuredOnly_ = new QCheckBox(i18n::tr("Voice.FeaturedOnly"), page);
+		featuredOnly_->setToolTip(i18n::tr("Voice.FeaturedOnly.Help"));
+		layout->addWidget(featuredOnly_);
+		supportOnly_ = new QCheckBox(i18n::tr("Voice.SupportOnly"), page);
+		supportOnly_->setToolTip(i18n::tr("Voice.SupportOnly.Help"));
+		layout->addWidget(supportOnly_);
 		for (QWidget *w : {static_cast<QWidget *>(soundRow), static_cast<QWidget *>(soundCooldown_),
 				   static_cast<QWidget *>(voice_), rateRow, static_cast<QWidget *>(maxLength_)})
 			if (QWidget *label = form->labelForField(w)) {
@@ -450,6 +461,18 @@ private:
 		auto *skip = new QPushButton(i18n::tr("Voice.Skip"), page);
 		skip->setAutoDefault(false);
 		skipRow->addWidget(skip);
+		auto *testSupport = new QPushButton(i18n::tr("Dock.Menu.TestSupport"), page);
+		testSupport->setAutoDefault(false);
+		testSupport->setToolTip(i18n::tr("Dock.Menu.TestSupport.Help"));
+		connect(testSupport, &QPushButton::clicked, this, [this] {
+			// Lo que se acaba de cambiar en esta pestaña vale ya para la prueba.
+			if (voiceTimer_.isActive()) {
+				voiceTimer_.stop();
+				applyVoice();
+			}
+			ChatManager::instance().sendTestSupport();
+		});
+		skipRow->addWidget(testSupport);
 		skipRow->addStretch(1);
 		layout->addLayout(skipRow);
 		readWidgets_ << skip;
@@ -477,6 +500,8 @@ private:
 		});
 		connect(maxLength_, &QSpinBox::valueChanged, this, changed);
 		connect(readAuthor_, &QCheckBox::toggled, this, changed);
+		connect(featuredOnly_, &QCheckBox::toggled, this, changed);
+		connect(supportOnly_, &QCheckBox::toggled, this, changed);
 		for (QCheckBox *box : std::as_const(readPlatforms_))
 			connect(box, &QCheckBox::toggled, this, [this, changed] {
 				updateVoiceVisibility();
@@ -509,7 +534,8 @@ private:
 	{
 		const tts::VoiceSettings v = ChatManager::instance().voiceSettings();
 		QList<QObject *> widgets = {voiceEnabled_, voiceMode_, soundFile_, soundCooldown_,
-					    voice_,        rate_,      maxLength_, readAuthor_};
+					    voice_,        rate_,      maxLength_, readAuthor_,
+					    featuredOnly_, supportOnly_};
 		for (QCheckBox *box : std::as_const(readPlatforms_))
 			widgets << box;
 		for (QComboBox *box : std::as_const(platformModes_))
@@ -533,6 +559,8 @@ private:
 		rateValue_->setText(QStringLiteral("%1 %").arg(v.ratePercent));
 		maxLength_->setValue(v.maxLength);
 		readAuthor_->setChecked(v.readAuthor);
+		featuredOnly_->setChecked(v.featuredOnly);
+		supportOnly_->setChecked(v.supportOnly);
 		for (auto it = readPlatforms_.cbegin(); it != readPlatforms_.cend(); ++it) {
 			const bool on = v.readsPlatform(it.key());
 			it.value()->setChecked(on);
@@ -584,6 +612,8 @@ private:
 		v.voice = voice_->currentData().toString();
 		v.ratePercent = rate_->value();
 		v.readAuthor = readAuthor_->isChecked();
+		v.featuredOnly = featuredOnly_->isChecked();
+		v.supportOnly = supportOnly_->isChecked();
 		for (const platforms::Platform &platform : platforms::kAll) {
 			const QString id = QString::fromUtf8(platform.id);
 			if (QCheckBox *box = readPlatforms_.value(id); box && !box->isChecked())
@@ -918,6 +948,8 @@ private:
 	QSlider *rate_ = nullptr;
 	QLabel *rateValue_ = nullptr;
 	QCheckBox *readAuthor_ = nullptr;
+	QCheckBox *featuredOnly_ = nullptr;
+	QCheckBox *supportOnly_ = nullptr;
 	QHash<QString, QCheckBox *> readPlatforms_; // by platform id
 	QSpinBox *maxLength_ = nullptr;
 	QList<QWidget *> soundWidgets_; // shown when the mode plays a sound

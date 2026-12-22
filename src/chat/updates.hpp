@@ -38,6 +38,13 @@ bool verifySha256(const QByteArray &data, const QString &expectedHex);
 bool isNewerVersion(const QString &latest, const QString &current);
 // En la respuesta de /repos/<repo>/releases/latest; `assetSuffix` elige el zip del sistema.
 Release parseLatestRelease(const QJsonObject &json, const QString &assetSuffix);
+// The latest release without GitHub's API (which answers 403 once an address spent its 60 requests
+// per hour): from the address github.com/<repo>/releases/latest redirects to (".../releases/tag/
+// v2.5.4"). The asset and SHA256SUMS addresses follow the release workflow's naming. Empty version
+// if the address is not a stable release tag of that repository.
+Release releaseFromTagUrl(const QString &tagUrl, const QString &repo, const QString &assetSuffix);
+// The "## <version>" section of CHANGELOG.md (what the release description is made from).
+QString changelogSection(const QString &changelog, const QString &version);
 // Consulta la última Release. Bloquea (red). Versión vacía si no se pudo.
 Release fetchLatestRelease(const QString &repo, const QString &assetSuffix);
 

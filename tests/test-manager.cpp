@@ -3,6 +3,7 @@
 // behavior as it is, so refactors of the manager keep it.
 
 #include "../src/chat-manager.hpp"
+#include "../src/tts/speech-text.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -155,6 +156,45 @@ private slots:
 		QCOMPARE(ids(m.history()), QStringList({"1", "2"}));
 		QCOMPARE(m.history().at(0).toObject().value("source").toString(), QString("twitch:a"));
 		QCOMPARE(m.history().at(1).toObject().value("source").toString(), QString("twitch:b"));
+	}
+
+	void keepsTheLatestChatEventsPerSource()
+	{
+		ChatManager &m = makeConnected();
+		QSignalSpy spy(&m, &ChatManager::chatEvent);
+		const QJsonObject poll = chat::pollEvent("youtube", "p1", "¿Qué?", "poll", {{"A", 40}, {"B", 60}}, "", false);
+		deliver("twitch:a", poll);
+		deliver("twitch:a", poll); // igual: no se repite
+		QCOMPARE(spy.count(), 1);
+		QCOMPARE(m.chatEvents().size(), qsizetype(1));
+		QCOMPARE(m.chatEvents().at(0).toObject().value("source").toString(), QString("twitch:a"));
+		QVERIFY(m.history().isEmpty()); // no es un mensaje
+		deliver("twitch:b", chat::pinnedEvent("kick", chatMessage("9", "ana", "fijado")));
+		QCOMPARE(m.chatEvents().size(), qsizetype(2));
+		deliver("twitch:a", chat::removeEvent("poll", "youtube"));
+		QCOMPARE(m.chatEvents().size(), qsizetype(1));
+		QVERIFY(spy.last().at(0).toJsonObject().value("remove").toBool());
+	}
+
+	void sendsTestSupportMessagesInTurn()
+	{
+		ChatManager &m = makeConnected();
+		QSignalSpy spy(&m, &ChatManager::message);
+		for (int i = 0; i < 6; ++i)
+			m.sendTestSupport();
+		QCOMPARE(spy.count(), 6);
+		QSet<QString> looks;
+		for (const QJsonValue v : m.history()) {
+			const QJsonObject message = v.toObject();
+			QCOMPARE(message.value("kind").toString(), QString("highlight"));
+			QCOMPARE(message.value("source").toString(), QString("demo:demo"));
+			// Todos son de apoyo: la voz los lee con "solo donaciones y suscripciones".
+			QVERIFY(tts::isSupportMessage(message));
+			looks.insert(message.value("platform").toString() + message.value("amount").toString() +
+				     message.value("systemKey").toString());
+		}
+		QCOMPARE(looks.size(), qsizetype(6)); // uno distinto cada vez
+		QVERIFY(m.history().at(0).toObject().contains("paid")); // el Super Chat lleva sus colores
 	}
 
 	void localizesSystemLinesWithTheTranslator()

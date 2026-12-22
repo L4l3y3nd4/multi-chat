@@ -41,6 +41,10 @@ bool isLookupFailure(int status);
 // Consulta el perfil del canal. Bloquea (red).
 Profile fetchProfile(const SourceInfo &source);
 
+// A made-up support message to try the overlays and the voice without a real one. `index` picks
+// the kind in turn: Super Chat, bits, subscription, Kicks, gifted subs and raid.
+QJsonObject testSupportMessage(int index, const QString &channel);
+
 std::shared_ptr<Connector> createConnector(const SourceInfo &source, Connector::PostFn post,
 					   Connector::ReportFn report);
 
@@ -121,8 +125,21 @@ struct IrcMessage {
 };
 IrcMessage parseIrc(const QString &line);
 QJsonArray splitEmotes(const QString &body, const QString &emotesTag);
-// Devuelve un objeto vacío si la línea no es un mensaje de chat.
-QJsonObject toMessage(const IrcMessage &msg, const QString &channel);
+// Badge pictures by "set/version" ("subscriber/12" → {url, title}).
+using BadgeSet = QHash<QString, QJsonObject>;
+// From GQL's [{setID, version, title, imageURL}] (global badges or a channel's broadcastBadges).
+BadgeSet parseBadgeSet(const QJsonArray &badges);
+// The badge pictures of a "badges" tag ("moderator/1,subscriber/12"): the channel's own first,
+// then Twitch's. Roles (broadcaster, moderator, vip, subscriber, founder, staff) are marked.
+QJsonArray badgeImages(const QString &tag, const BadgeSet &channel, const BadgeSet &global);
+// The chat modes of a ROOMSTATE (see roomStateEvent): subs, emotes, followers:<min>, slow:<s>.
+QStringList roomModes(const QHash<QString, QString> &tags);
+// The colour of an announcement (msg-param-color: PRIMARY, BLUE, GREEN, ORANGE, PURPLE).
+QString announcementColor(const QString &name);
+// Devuelve un objeto vacío si la línea no es un mensaje de chat. With badge sets, the message
+// carries the badge pictures.
+QJsonObject toMessage(const IrcMessage &msg, const QString &channel, const BadgeSet *channelBadges = nullptr,
+		      const BadgeSet *globalBadges = nullptr);
 // CLEARMSG / CLEARCHAT as a moderation event (see message.hpp); empty for anything else.
 QJsonObject toDeletion(const IrcMessage &msg);
 LiveResult checkLive(const QString &channel);
@@ -177,12 +194,25 @@ struct ActionResult {
 // interfaz). userId/messageId: del mensaje del menú, para no tener que buscarlos.
 ActionResult runAction(const ActionAuth &auth, const QString &channel, const Command &cmd,
 		       const QString &userId = {}, const QString &messageId = {});
+// Profile pictures of chatters by user id, in one request (up to 100 ids). `ok` is false when the
+// request failed; an id missing from the result has no picture or does not exist.
+QHash<QString, QString> avatarsFromGql(const QJsonObject &response);
+QHash<QString, QString> fetchAvatars(const QStringList &userIds, bool *ok = nullptr);
 std::shared_ptr<Connector> create(const SourceInfo &source, Connector::PostFn post, Connector::ReportFn report);
 } // namespace twitch
 
 namespace kick {
 QJsonArray splitContent(const QString &content);
-QJsonObject toMessage(const QJsonObject &data, const QString &channel);
+// The channel's subscriber badges (/api/v2/channels → subscriber_badges): months → picture.
+using SubscriberBadges = QList<QPair<int, QString>>;
+SubscriberBadges parseSubscriberBadges(const QJsonArray &badges);
+// ChatMessageEvent (and the message inside PinnedMessageCreatedEvent) as a chat message.
+QJsonObject toMessage(const QJsonObject &data, const QString &channel, const SubscriberBadges &subscriberBadges = {});
+// RewardRedeemedEvent, KicksGifted, SubscriptionEvent, GiftedSubscriptionsEvent and StreamHostEvent
+// as a highlighted message; empty for any other event.
+QJsonObject toEventMessage(const QString &event, const QJsonObject &data, const QString &channel);
+// PredictionUpdated as a poll event (see message.hpp); empty if it is not one.
+QJsonObject toPrediction(const QJsonObject &data);
 // Pusher events MessageDeletedEvent, UserBannedEvent and ChatroomClearEvent as a moderation event
 // (see message.hpp); empty for any other event.
 QJsonObject toDeletion(const QString &event, const QJsonObject &data);
@@ -198,6 +228,11 @@ QJsonObject toMessage(const QJsonObject &action, const QString &channel);
 // markChatItemAsDeletedAction, markChatItemsByAuthorAsDeletedAction, removeChatItemAction and
 // removeChatItemByAuthorAction as a moderation event (see message.hpp); empty for other actions.
 QJsonObject toDeletion(const QJsonObject &action);
+// Polls (show/update/close) and the pinned message (add/remove banner) as chat events (see
+// message.hpp); empty for other actions.
+QJsonObject toChatEvent(const QJsonObject &action, const QString &channel);
+// In the HTML of the chat page: the poll and the pinned message already there, as chat events.
+QJsonArray eventsFromPage(const QString &html, const QString &channel);
 // In the HTML of the chat page: the Super Chats YouTube has pinned right now, as messages with
 // paid.pin = seconds left, "pinned" (on screen they are only pinned) and "recovered" (not read aloud).
 QJsonArray pinnedFromPage(const QString &html, const QString &channel);
@@ -294,6 +329,8 @@ std::shared_ptr<Connector> create(const SourceInfo &source, Connector::PostFn po
 } // namespace tiktok
 
 namespace starvios {
+// chat_interactive_state ({poll, prediction}) as a poll event, or its removal when there is none.
+QJsonObject interactiveEvent(const QJsonObject &state, qint64 nowMs);
 // Una trama de Supabase Realtime. Por el mismo socket llegan tramas de control en texto JSON
 // ([join_ref, ref, topic, event, payload]) y difusiones binarias con los mensajes del chat.
 struct Frame {

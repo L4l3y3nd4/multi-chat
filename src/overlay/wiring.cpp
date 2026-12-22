@@ -1,6 +1,8 @@
 // Shared state of the Multichat sources and what the chat manager sends to their pages.
 
 #include "source-internal.hpp"
+#include "../chat/message.hpp"
+#include "../ui/avatar-cache.hpp"
 
 #include <cmath>
 
@@ -81,6 +83,30 @@ void sendFeatured(OverlaySource *s)
 	send(s, payload);
 }
 
+// Alguna fuente de ese tipo tiene activada la foto de perfil. Sin ninguna, no se pide ninguna foto.
+bool wantsAvatars(Kind kind)
+{
+	bool wanted = false;
+	forEachSource([&](OverlaySource *s) {
+		if (s->kind == kind && !wanted)
+			wanted = configOf(s).value("avatars").toBool();
+	});
+	return wanted;
+}
+
+// El mensaje con la foto de su autor. En Twitch y Kick puede no saberse todavía: entonces lleva
+// "akey", y cuando la foto llega la página recibe {type: "avatar", key, url}.
+QJsonObject withAvatar(const QJsonObject &message)
+{
+	QJsonObject out = AvatarCache::instance().withAvatar(message);
+	if (!out.contains("avatar")) {
+		const QString key = chat::avatarKey(out);
+		if (!key.isEmpty())
+			out.insert("akey", key);
+	}
+	return out;
+}
+
 void sendAll(const QJsonObject &payload)
 {
 	forEachSource([&](OverlaySource *s) {
@@ -154,7 +180,31 @@ void connectManager()
 		});
 	});
 	QObject::connect(&manager, &ChatManager::message, &manager,
-			 [](const QJsonObject &m) { sendAll(QJsonObject{{"type", "message"}, {"message", m}}); });
+			 [](const QJsonObject &m) {
+				 sendAll(QJsonObject{{"type", "message"},
+						     {"message", wantsAvatars(Kind::Chat) ? withAvatar(m) : m}});
+			 });
+	QObject::connect(&AvatarCache::instance(), &AvatarCache::ready, &manager,
+			 [](const QString &key, const QString &url) {
+				 sendAll(QJsonObject{{"type", "avatar"}, {"key", key}, {"url", url}});
+				 // El destacado esperaba esa foto.
+				 bool changed = false;
+				 {
+					 std::lock_guard<std::mutex> lock(featuredMutex);
+					 QJsonObject m = featuredState.value("message").toObject();
+					 if (m.value("akey").toString() == key) {
+						 m.remove("akey");
+						 m.insert("avatar", url);
+						 featuredState.insert("message", m);
+						 changed = true;
+					 }
+				 }
+				 if (changed)
+					 forEachSource([](OverlaySource *s) {
+						 if (s->kind == Kind::Featured)
+							 sendFeatured(s);
+					 });
+			 });
 	QObject::connect(&manager, &ChatManager::cleared, &manager, [] { sendAll(QJsonObject{{"type", "clear"}}); });
 	// Undo after clearing: the chat sources get the history back with their own event, not
 	// through "message", so the voice source (which listens to ChatManager::message) does
@@ -162,12 +212,17 @@ void connectManager()
 	QObject::connect(&manager, &ChatManager::restored, &manager, [] {
 		const QJsonArray history = ChatManager::instance().history();
 		QJsonArray recent;
+		const bool avatars = wantsAvatars(Kind::Chat);
 		for (qsizetype i = std::max<qsizetype>(0, history.size() - 50); i < history.size(); ++i)
-			recent.append(history.at(i));
+			recent.append(avatars ? QJsonValue(withAvatar(history.at(i).toObject())) : history.at(i));
 		sendAll(QJsonObject{{"type", "restore"}, {"messages", recent}});
 	});
 	// The deletion event already has type "delete", source and the ids to remove.
 	QObject::connect(&manager, &ChatManager::deleted, &manager, [](const QJsonObject &d) { sendAll(d); });
+	// Polls, pinned messages and chat modes: each change right away, and all of them with the
+	// heartbeat below, for pages that reload.
+	QObject::connect(&manager, &ChatManager::chatEvent, &manager,
+			 [](const QJsonObject &e) { sendAll(QJsonObject{{"type", "event"}, {"event", e}}); });
 	auto pushViewers = [] {
 		const QJsonArray list = ChatManager::instance().state().value("sources").toArray();
 		{
@@ -180,7 +235,8 @@ void connectManager()
 		});
 	};
 	QObject::connect(&manager, &ChatManager::stateChanged, &manager, pushViewers);
-	QObject::connect(&manager, &ChatManager::featuredChanged, &manager, [](const QJsonObject &m) {
+	QObject::connect(&manager, &ChatManager::featuredChanged, &manager, [](const QJsonObject &plain) {
+		const QJsonObject m = plain.isEmpty() || !wantsAvatars(Kind::Featured) ? plain : withAvatar(plain);
 		{
 			std::lock_guard<std::mutex> lock(featuredMutex);
 			featuredState.insert("message", m.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(m));
@@ -202,6 +258,7 @@ void connectManager()
 			if (s->kind == Kind::Featured)
 				sendFeatured(s);
 		});
+		sendAll(QJsonObject{{"type", "events"}, {"events", ChatManager::instance().chatEvents()}});
 	});
 	QObject::connect(heartbeat, &QTimer::timeout, &manager, pushViewers);
 	// La cinta horizontal sigue al lienzo si cambia su resolución.

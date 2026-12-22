@@ -38,11 +38,16 @@ Plugin nativo para OBS Studio 33 o superior: no necesita Python, cuentas, claves
 | ✨ **Preajustes y tipografía** | Un clic para cambiar el aspecto: Limpio, Neón, Burbujas, Minimal en una línea, Alto contraste y Vertical 1080×1920. Fuente, grosor, color del texto y del nombre, contorno, sombra e interlineado, y CSS propio para usuarios avanzados. Mira [Aspecto de las fuentes](#-aspecto-de-las-fuentes). |
 | 🕒 **Fecha y hora en el chat** | La fuente "Multichat" puede mostrar la fecha y la hora (con o sin segundos, 24 h o 12 h, barra opcional): al final de la cinta en horizontal, o encima o debajo de los mensajes en vertical. Para ponerlas en cualquier otro lugar de la escena, separadas del chat, está la fuente **Multichat (fecha y hora)**. |
 | 🎨 **Estilos de fondo** | Fondo por mensaje y fondo general (detrás de todo el chat), con color, opacidad, redondeo y borde. Estilos: Sólido, Cristal, Píldora, Ventana macOS, Minimal, Línea, Synthwave, GTA 6 (Vice City), Ciudad neón, Cyberpunk, Retro y Glitch. También en el recuadro de espectadores y en la fecha y hora. |
-| 👁 **Fuente "Multichat (espectadores)"** | Un recuadro aparte con el logo y los espectadores de cada canal en directo, y el total. En fila o en columna, con o sin el nombre del canal. |
+| 👁 **Fuente "Multichat (espectadores)"** | Un recuadro aparte con el logo y los espectadores de cada canal en directo, y el total. Con la disposición **Solo el total** muestra únicamente los iconos de las plataformas en directo y la suma de todos los espectadores. En fila o en columna, con o sin el nombre del canal. |
 | 💰 **Super Chats de YouTube** | Los Super Chats y Super Stickers salen como en YouTube: una tarjeta con el color de su monto (de azul a rojo), el sticker incluido, y fijados arriba del chat un tiempo según lo pagado. En el dock, el monto lleva ese mismo color. Se puede desactivar en *Más opciones*. |
 | ⭐ **Mensaje destacado** | Clic en un mensaje del dock y aparece en grande en pantalla con la fuente **"Multichat (destacado)"**: logo de la plataforma, nombre con su color, insignias, emotes y monto de las donaciones. Entra y sale con una animación y se oculta solo al rato. Clic otra vez o Esc para quitarlo, también con atajos de teclado. |
 | 🔊 **Voz** | Lee el chat en voz alta en todas las escenas, con una casilla en la pestaña **Voz** de **Herramientas → Multichat…**. Aparece en el mezclador como «Multichat (voz)», llega a la emisión y tú también la oyes. También puede avisar con un sonido por mensaje (o sonido y lectura) para que te enteres sin mirar la pantalla. |
 | 🌐 **Español e inglés** | Todo sigue el idioma de OBS: menús, errores de conexión, mensajes de ejemplo en pantalla y los avisos que arma Multichat (regalos de TikTok; raids, canjes, suscripciones y regalos de Starvios). Los avisos de Twitch y YouTube llegan ya escritos por la plataforma. |
+| 😀 **Emotes de 7TV, BetterTTV y FrankerFaceZ** | Los emotes de esas extensiones se ven como imagen en Twitch (y los de 7TV en Kick), tanto los globales como los de cada canal. Se puede apagar en **Herramientas → Multichat…**. |
+| 🏅 **Insignias reales** | Las insignias de cada plataforma con su imagen: suscripción con sus meses, moderador, VIP, Prime, bits y eventos en Twitch; suscriptor, nivel y eventos en Kick; miembro en YouTube. Las que la plataforma no publica salen como texto. En el grupo **Logos e insignias** de la fuente eliges imágenes o texto, y todas o solo rol y suscripción. |
+| ↪ **Respuestas y primer mensaje** | Encima de cada respuesta se ve a quién contesta y qué decía (Twitch, Kick y Starvios). En Twitch, el primer mensaje de cada persona sale resaltado. |
+| 📊 **Encuestas, predicciones y fijado** | Arriba del chat (en vertical) y en el dock: encuestas de YouTube y Starvios con sus porcentajes en vivo, predicciones de Kick y Starvios y el mensaje fijado de YouTube y Kick. |
+| 🎁 **Eventos de Kick** | Canjes de recompensas con su color, Kicks, suscripciones, regalos y hosts salen destacados. |
 | 🛡️ **Moderación** | Si un moderador borra un mensaje, o banea o expulsa temporalmente a alguien, sus mensajes desaparecen del dock, del chat en pantalla y del destacado. Mira [Moderación y filtros](#-moderación-y-filtros). |
 | 🚫 **Filtros** | Oculta bots (Nightbot, StreamElements, Streamlabs… vienen de serie), comandos que empiezan por `!` y palabras bloqueadas, desde la pestaña **Filtros** de **Herramientas → Multichat…**. |
 | 🪟 **Ventana flotante** | El chat (o cualquier fuente Multichat) en una ventana aparte, transparente y siempre encima, para verlo mientras juegas con un solo monitor. Mira [Ventana flotante](#-ventana-flotante-un-solo-monitor). |
@@ -318,6 +323,7 @@ Ejecuta el comando `xattr -cr …` de los pasos de instalación. El plugin no es
 - Sin cuentas, sin inicios de sesión y sin telemetría. Todo corre dentro de OBS en tu computador; no hay ningún servidor nuestro.
 - Para leer los chats y los espectadores, el plugin habla directamente y de forma anónima con cada plataforma que añades: Twitch (IRC y su GraphQL público), YouTube, Kick, TikTok y Starvios (su punto de acceso público de Supabase). Los emotes y las fotos de perfil se cargan de los servidores de imágenes de cada plataforma.
 - **Solo TikTok:** el ID de la sala del canal de TikTok que añades se envía a [Euler Stream](https://www.eulerstream.com) para firmar la conexión.
+- **Emotes de terceros:** al conectar un chat de Twitch o Kick, el plugin pide la lista de emotes del canal a 7TV, BetterTTV y FrankerFaceZ (les llega el ID público del canal). Se puede desactivar en **Herramientas → Multichat…**.
 - **Actualizaciones:** al abrir OBS, el plugin pregunta a la API de GitHub por la última Release de este repositorio y, solo si aceptas, la descarga de GitHub.
 - Los canales que añades y tus ajustes se guardan en la carpeta de configuración de OBS de tu computador.
 
@@ -380,11 +386,9 @@ tests/                     pruebas sin OBS: parsers (test-chat), voz (test-tts),
 
 ## 🔏 Firma de código
 
-Windows avisa, y Smart App Control puede bloquear, los programas que no tienen firma digital. AC Multichat solicitó a [SignPath Foundation](https://signpath.org), que firma gratis proyectos de código abierto, la firma de las versiones de Windows. Mientras eso se aprueba, los archivos de Windows **aún no van firmados**: si Smart App Control bloquea el plugin, mira las [preguntas frecuentes](#-preguntas-frecuentes).
+Windows avisa, y Smart App Control puede bloquear, los programas que no tienen firma digital. Los archivos de Windows **aún no van firmados**: estamos gestionando un certificado de firma de código. Si mientras tanto Smart App Control bloquea el plugin, mira las [preguntas frecuentes](#-preguntas-frecuentes).
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-Las reglas de la firma (quién puede firmar, qué se firma y qué envía el plugin por la red) están en [CODE_SIGNING.md](CODE_SIGNING.md).
+Qué se firma, quién puede firmar y qué envía el plugin por la red está en [CODE_SIGNING.md](CODE_SIGNING.md).
 
 ## ☕ Apoyar
 

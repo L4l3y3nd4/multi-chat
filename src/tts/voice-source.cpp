@@ -65,6 +65,7 @@ std::set<VoiceSource *> sources; // voice outputs only
 bool shuttingDown = false;
 QMetaObject::Connection messageConnection;
 QMetaObject::Connection deletedConnection;
+QMetaObject::Connection featuredConnection;
 QMetaObject::Connection settingsConnection;
 
 // The plugin's voice output, owned on the Qt main thread (frontend events and settings changes
@@ -134,6 +135,7 @@ tts::SpeechOptions speechOptions(const tts::VoiceSettings &settings)
 	// escuchar la voz sin estar en directo. Mientras se transmite se descartan en onMessage.
 	options.allowedPlatforms.insert(QStringLiteral("demo"));
 	options.maxLength = settings.maxLength;
+	options.supportOnly = settings.supportOnly;
 	return options;
 }
 
@@ -179,7 +181,8 @@ QJsonObject messageIdentity(const QJsonObject &message)
 	return identity;
 }
 
-void onMessage(const QJsonObject &message)
+// featured: el mensaje lo eligió quien transmite, así que se lee aunque no sea una donación.
+void readAloud(const QJsonObject &message, bool featured = false)
 {
 	if (message.value(QStringLiteral("platform")).toString() == QStringLiteral("demo") &&
 	    obs_frontend_streaming_active())
@@ -192,7 +195,10 @@ void onMessage(const QJsonObject &message)
 			continue;
 		// The filters (platforms, blocked words, recovered messages) gate every mode: what would
 		// not be read makes no sound either.
-		const QString text = tts::speechTextForMessage(message, s->options);
+		tts::SpeechOptions options = s->options;
+		if (featured)
+			options.supportOnly = false;
+		const QString text = tts::speechTextForMessage(message, options);
 		if (text.isEmpty())
 			continue;
 		const QString platform = message.value(QStringLiteral("platform")).toString();
@@ -213,6 +219,23 @@ void onMessage(const QJsonObject &message)
 		else
 			s->engine->enqueue(text, identity, std::move(sound));
 	}
+}
+
+// Cada mensaje nuevo, salvo con "solo leer mensajes del chat destacado": entonces se lee el que
+// se destaca (clic en el dock), en el momento de destacarlo.
+void onMessage(const QJsonObject &message)
+{
+	// Con las dos casillas se suman: los destacados (onFeatured) y, de lo que va llegando, solo
+	// las donaciones y suscripciones (lo filtra supportOnly en las opciones).
+	const tts::VoiceSettings settings = ChatManager::instance().voiceSettings();
+	if (!settings.featuredOnly || settings.supportOnly)
+		readAloud(message);
+}
+
+void onFeatured(const QJsonObject &message)
+{
+	if (!message.isEmpty() && ChatManager::instance().voiceSettings().featuredOnly)
+		readAloud(message, true);
 }
 
 // A message deleted by moderators (or hidden from the dock), or every message of a banned or
@@ -487,6 +510,7 @@ void register_voice_source()
 	// Solo mensajes nuevos: el historial nunca se lee en voz alta.
 	messageConnection = QObject::connect(&manager, &ChatManager::message, &manager, onMessage);
 	deletedConnection = QObject::connect(&manager, &ChatManager::deleted, &manager, onDeleted);
+	featuredConnection = QObject::connect(&manager, &ChatManager::featuredChanged, &manager, onFeatured);
 	settingsConnection = QObject::connect(&manager, &ChatManager::voiceSettingsChanged, &manager, syncOutput);
 
 	obs_source_info info = {};
@@ -564,6 +588,7 @@ void voice_source_shutdown()
 	releaseOutput(false); // normally already done when OBS cleared the scene collection
 	QObject::disconnect(messageConnection);
 	QObject::disconnect(deletedConnection);
+	QObject::disconnect(featuredConnection);
 	QObject::disconnect(settingsConnection);
 	std::vector<std::unique_ptr<tts::VoiceEngine>> stopped;
 	{

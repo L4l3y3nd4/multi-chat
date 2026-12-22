@@ -46,6 +46,10 @@ signals:
 private:
 	Updater();
 	void handleRelease(const QByteArray &json, bool manual);
+	// Sin la API de GitHub (403 por su límite de consultas): por la redirección de /releases/latest.
+	void checkWithoutApi(bool manual, const QString &apiError);
+	void fetchNotes(chat::Release release, bool manual);
+	void offer(const chat::Release &release, bool manual);
 	void askToUpdate(const chat::Release &release);
 	void download(const chat::Release &release);
 	// Checks the download's SHA-256 against the published one before installing.

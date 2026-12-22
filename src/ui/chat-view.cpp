@@ -1,6 +1,7 @@
 #include "chat-view.hpp"
 #include "first-run-wizard.hpp"
 #include "flow-layout.hpp"
+#include "avatar-cache.hpp"
 #include "image-cache.hpp"
 #include "ui-common.hpp"
 #include "../i18n.hpp"
@@ -12,6 +13,11 @@
 #include <obs-module.h>
 #include <plugin-support.h>
 
+#include <QTimer>
+#include <QPainterPath>
+#include <QPainter>
+#include <QMovie>
+#include <QBuffer>
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
 #include <QClipboard>
@@ -33,6 +39,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollBar>
+#include <QSet>
 #include <QShortcut>
 #include <QTextBlock>
 #include <QTextBlockUserData>
@@ -88,6 +95,21 @@ ChatView::ChatView(QWidget *parent) : QTextBrowser(parent)
 	viewport()->setToolTip(i18n::tr("Dock.FeatureHint"));
 
 	connect(&ImageCache::instance(), &ImageCache::ready, this, &ChatView::imageReady);
+	// La foto de alguien de Twitch o Kick llegó después que su mensaje: se vuelve a armar la lista
+	// (una vez, aunque lleguen varias seguidas).
+	avatarRebuild_ = new QTimer(this);
+	avatarRebuild_->setSingleShot(true);
+	avatarRebuild_->setInterval(300);
+	connect(avatarRebuild_, &QTimer::timeout, this, [this] { rebuild(); });
+	connect(&AvatarCache::instance(), &AvatarCache::ready, this, [this](const QString &key) {
+		if (!avatars_ || avatarRebuild_->isActive())
+			return;
+		for (const QJsonObject &m : std::as_const(messages_))
+			if (chat::avatarKey(m) == key) {
+				avatarRebuild_->start();
+				return;
+			}
+	});
 
 	// Scrolled up while messages keep arriving: a pill counts them and jumps back down.
 	pill_ = new QToolButton(this);
@@ -194,6 +216,37 @@ void ChatView::placeFeaturedBar()
 	featuredBar_->move(area.center().x() - featuredBar_->width() / 2, area.top() + 6);
 }
 
+namespace {
+
+// El nombre con el que el documento pide la foto de perfil recortada en círculo.
+QString avatarResource(const QString &url)
+{
+	return QStringLiteral("mc-avatar:") + QString::fromLatin1(url.toUtf8().toHex());
+}
+
+// La foto en un círculo del tamaño de un emote; transparente mientras no llega.
+QImage roundPhoto(const QImage &photo, int size, qreal dpr)
+{
+	QImage out(QSize(size, size) * dpr, QImage::Format_ARGB32_Premultiplied);
+	out.setDevicePixelRatio(dpr);
+	out.fill(Qt::transparent);
+	if (photo.isNull())
+		return out;
+	QPainter p(&out);
+	p.setRenderHint(QPainter::Antialiasing);
+	p.setRenderHint(QPainter::SmoothPixmapTransform);
+	QPainterPath circle;
+	circle.addEllipse(QRectF(0, 0, size, size));
+	p.setClipPath(circle);
+	// Recorte centrado: una foto que no es cuadrada no se deforma.
+	const int side = std::min(photo.width(), photo.height());
+	p.drawImage(QRectF(0, 0, size, size), photo,
+		    QRectF((photo.width() - side) / 2.0, (photo.height() - side) / 2.0, side, side));
+	return out;
+}
+
+} // namespace
+
 // An emote or badge image arrived: relayout only the messages that use it, keeping the view
 // still when they are above it.
 void ChatView::imageReady(const QString &url)
@@ -201,13 +254,19 @@ void ChatView::imageReady(const QString &url)
 	QScrollBar *bar = verticalScrollBar();
 	const bool atBottom = isAtBottom();
 	int keep = bar->value();
-	document()->addResource(QTextDocument::ImageResource, QUrl(url), ImageCache::instance().get(url));
+	const QImage image = ImageCache::instance().get(url);
+	document()->addResource(QTextDocument::ImageResource, QUrl(url), image);
+	// La misma imagen puede ser la foto de alguien: va recortada en círculo, con otro nombre.
+	const QString avatar = avatarResource(url);
+	document()->addResource(QTextDocument::ImageResource, QUrl(avatar),
+				roundPhoto(image, emoteSize_, devicePixelRatioF()));
 	QAbstractTextDocumentLayout *layout = document()->documentLayout();
 	for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
 		bool uses = false;
 		for (auto it = block.begin(); !it.atEnd() && !uses; ++it) {
 			const QTextCharFormat format = it.fragment().charFormat();
-			uses = format.isImageFormat() && format.toImageFormat().name() == url;
+			const QString name = format.isImageFormat() ? format.toImageFormat().name() : QString();
+			uses = name == url || name == avatar;
 		}
 		if (!uses)
 			continue;
@@ -218,6 +277,53 @@ void ChatView::imageReady(const QString &url)
 			keep += qRound(after.height() - before.height());
 	}
 	bar->setValue(atBottom ? bar->maximum() : std::max(0, keep));
+	animate(url);
+}
+
+// Un GIF del chat: se anima cambiando la imagen del documento en cada cuadro. El tamaño no cambia,
+// así que basta repintar.
+void ChatView::animate(const QString &url)
+{
+	const QByteArray bytes = ImageCache::instance().data(url);
+	if (bytes.isEmpty())
+		return;
+	for (const QMovie *movie : movies_)
+		if (movie->objectName() == url)
+			return;
+	auto *buffer = new QBuffer(this);
+	buffer->setData(bytes);
+	buffer->open(QIODevice::ReadOnly);
+	auto *movie = new QMovie(buffer, QByteArray(), this);
+	buffer->setParent(movie);
+	movie->setObjectName(url);
+	movie->setCacheMode(QMovie::CacheNone);
+	if (!movie->isValid() || movie->frameCount() == 1) {
+		delete movie;
+		return;
+	}
+	connect(movie, &QMovie::frameChanged, this, [this, movie, url] {
+		document()->addResource(QTextDocument::ImageResource, QUrl(url), movie->currentImage());
+		viewport()->update();
+	});
+	movies_.append(movie);
+	while (movies_.size() > 6)
+		delete movies_.takeFirst(); // queda en su último cuadro
+	if (isVisible())
+		movie->start();
+}
+
+void ChatView::showEvent(QShowEvent *event)
+{
+	QTextBrowser::showEvent(event);
+	for (QMovie *movie : movies_)
+		movie->state() == QMovie::Paused ? movie->setPaused(false) : movie->start();
+}
+
+void ChatView::hideEvent(QHideEvent *event)
+{
+	QTextBrowser::hideEvent(event);
+	for (QMovie *movie : movies_)
+		movie->setPaused(true);
 }
 
 QVariant ChatView::loadResource(int type, const QUrl &name)
@@ -225,6 +331,10 @@ QVariant ChatView::loadResource(int type, const QUrl &name)
 	if (type == QTextDocument::ImageResource) {
 		if (name.scheme() == "mc-icon")
 			return ui::platformIcon(name.path(), emoteSize_, devicePixelRatioF());
+		if (name.scheme() == "mc-avatar") {
+			const QString url = QString::fromUtf8(QByteArray::fromHex(name.path().toLatin1()));
+			return roundPhoto(ImageCache::instance().get(url), emoteSize_, devicePixelRatioF());
+		}
 		if (name.scheme() == "https") {
 			QImage image = ImageCache::instance().get(name.toString());
 			if (!image.isNull())
@@ -266,11 +376,49 @@ QString ChatView::html(const QJsonObject &m) const
 				       .arg(muted.name(), QLocale().toString(time, QLocale::ShortFormat).toHtmlEscaped());
 		}
 	}
-	out += QStringLiteral("<img src=\"mc-icon:%1\" width=\"%2\" height=\"%2\">&nbsp;").arg(platform).arg(icon);
+	// A quién responde: una línea pequeña encima.
+	const QJsonObject reply = m.value("reply").toObject();
+	if (!reply.isEmpty()) {
+		QString text = reply.value("text").toString();
+		if (text.size() > 90)
+			text = text.left(89) + QChar(0x2026);
+		out += QStringLiteral("<span style=\"color:%1; font-size:small;\">&#8618; <b>%2</b>%3</span><br>")
+			       .arg(muted.name(), reply.value("author").toString().toHtmlEscaped(),
+				    text.isEmpty() ? QString() : QStringLiteral(": ") + text.toHtmlEscaped());
+	}
 
+	if (avatars_) {
+		const QString photo = AvatarCache::instance().get(m);
+		if (photo.startsWith(QLatin1String("https://")))
+			out += QStringLiteral("<img src=\"%1\" width=\"%2\" height=\"%2\">&nbsp;")
+				       .arg(avatarResource(photo))
+				       .arg(emoteSize_);
+	}
+	out += QStringLiteral("<img src=\"mc-icon:%1\" width=\"%2\" height=\"%2\">&nbsp;").arg(platform).arg(icon);
+	if (m.value("first").toBool())
+		out += QStringLiteral("<span style=\"background-color:#f5b942; color:#000000; font-size:small; "
+				      "font-weight:bold;\">&nbsp;%1&nbsp;</span>&nbsp;")
+			       .arg(i18n::tr("Overlay.First").toHtmlEscaped());
+
+	// Las imágenes de las insignias de la plataforma; los roles sin imagen, como texto.
+	QSet<QString> covered;
+	int images = 0;
+	for (const QJsonValue v : m.value("badgeImages").toArray()) {
+		const QJsonObject b = v.toObject();
+		const QString url = b.value("url").toString();
+		if (!url.startsWith(QLatin1String("https://")) || ++images > 5)
+			continue;
+		covered.insert(b.value("role").toString());
+		out += QStringLiteral("<img src=\"%1\" height=\"%2\" title=\"%3\">&nbsp;")
+			       .arg(url.toHtmlEscaped())
+			       .arg(icon)
+			       .arg(b.value("title").toString().toHtmlEscaped());
+	}
 	for (const QJsonValue b : m.value("badges").toArray()) {
 		QString label;
 		QColor bg;
+		if (covered.contains(b.toString()))
+			continue;
 		if (ui::badgeStyle(b.toString(), label, bg))
 			out += QStringLiteral("<span style=\"background-color:%1; color:#ffffff; font-size:small; "
 					      "font-weight:bold;\">&nbsp;%2&nbsp;</span>&nbsp;")
@@ -280,7 +428,8 @@ QString ChatView::html(const QJsonObject &m) const
 	if (!amount.isEmpty()) {
 		// Super Chat de YouTube: el monto con el color de su nivel.
 		const QColor tier(m.value("paid").toObject().value("body").toString());
-		const QColor chip = tier.isValid() ? tier : ui::platformColor(platform);
+		const QColor accent(m.value("accent").toString());
+		const QColor chip = tier.isValid() ? tier : accent.isValid() ? accent : ui::platformColor(platform);
 		const bool dark = 0.299 * chip.red() + 0.587 * chip.green() + 0.114 * chip.blue() <= 150;
 		out += QStringLiteral("<span style=\"background-color:%1; color:%2; font-weight:bold;\">"
 				      "&nbsp;%3&nbsp;</span>&nbsp;")
@@ -300,7 +449,15 @@ QString ChatView::html(const QJsonObject &m) const
 			      : QStringLiteral("<span style=\"color:%1;\">:</span> <span>").arg(muted.name());
 		for (const QJsonValue v : parts) {
 			const QJsonObject p = v.toObject();
-			if (p.value("type").toString() == "emote")
+			if (p.value("type").toString() == "emote" && p.value("gif").toBool()) {
+				// Un GIF del chat de Twitch: grande y en su propia línea, y animado.
+				const QString url = p.value("url").toString();
+				ImageCache::instance().keepData(url);
+				out += QStringLiteral("<br><img src=\"%1\" height=\"%2\" title=\"%3\">")
+					       .arg(url.toHtmlEscaped())
+					       .arg(emoteSize_ * 4)
+					       .arg(p.value("name").toString().toHtmlEscaped());
+			} else if (p.value("type").toString() == "emote")
 				out += QStringLiteral("<img src=\"%1\" height=\"%2\" title=\"%3\">")
 					       .arg(p.value("url").toString().toHtmlEscaped())
 					       .arg(emoteSize_)
@@ -551,6 +708,14 @@ void ChatView::setSearch(const QString &query)
 	search_ = query;
 	rebuild();
 	scrollToBottom(); // the newest matches first
+}
+
+void ChatView::setShowAvatars(bool show)
+{
+	if (show == avatars_)
+		return;
+	avatars_ = show;
+	rebuild();
 }
 
 void ChatView::setShowTimestamps(bool show)

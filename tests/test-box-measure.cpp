@@ -67,6 +67,20 @@ private slots:
 		QVERIFY(c.width() < r.width());
 	}
 
+	void onlyTheTotalIsOneNumberWithOneIconPerPlatform()
+	{
+		const QJsonObject row{{"size", 28}, {"layout", "row"}, {"total", true}};
+		const QJsonObject only{{"size", 28}, {"layout", "total"}};
+		const QSize full = viewerBoxSize(row, channels(3), 35);
+		const QSize total = viewerBoxSize(only, channels(3), 35);
+		QVERIFY(total.width() < full.width());
+		QCOMPARE(total.height(), full.height());
+		// Dos canales de la misma plataforma: un solo icono.
+		const QList<ViewerItem> same{{"twitch", "a", 10}, {"twitch", "b", 5}};
+		const QList<ViewerItem> different{{"twitch", "a", 10}, {"kick", "b", 5}};
+		QVERIFY(viewerBoxSize(only, same, 15).width() < viewerBoxSize(only, different, 15).width());
+	}
+
 	void namesAndTotalAddRoom()
 	{
 		const QJsonObject plain{{"size", 28}};

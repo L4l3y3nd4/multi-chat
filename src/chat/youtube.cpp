@@ -77,6 +77,25 @@ QStringList badges(const QJsonObject &renderer)
 	return out;
 }
 
+// La imagen de las insignias de miembro (las demás —propietario, moderador, verificado— no traen).
+QJsonArray badgeImages(const QJsonObject &renderer)
+{
+	QJsonArray out;
+	for (const QJsonValue v : renderer.value("authorBadges").toArray()) {
+		const QJsonObject b = v.toObject().value("liveChatAuthorBadgeRenderer").toObject();
+		const QJsonArray thumbs = b.value("customThumbnail").toObject().value("thumbnails").toArray();
+		if (thumbs.isEmpty())
+			continue;
+		QString url = thumbs.last().toObject().value("url").toString();
+		if (url.startsWith(QLatin1String("//")))
+			url.prepend(QLatin1String("https:"));
+		const QJsonObject image = badgeImage(url, b.value("tooltip").toString(), "member");
+		if (!image.isEmpty())
+			out.append(image);
+	}
+	return out;
+}
+
 QString findLiveVideo(const QString &channel, int *viewers = nullptr)
 {
 	net::Response res = net::get((channelUrl(channel) + "/live").toStdString(), kCookies);
@@ -231,9 +250,16 @@ QJsonObject toMessage(const QJsonObject &action, const QString &channel)
 		MessageOptions o;
 		o.kind = kind;
 		o.badges = badges(r);
+		o.badgeImages = badgeImages(r);
 		o.amount = simpleText(r.value("purchaseAmountText").toObject());
 		o.id = r.value("id").toString();
 		o.authorId = r.value("authorExternalChannelId").toString();
+		// La más grande de las miniaturas (64 px).
+		const QJsonArray photos = r.value("authorPhoto").toObject().value("thumbnails").toArray();
+		if (!photos.isEmpty())
+			o.avatar = photos.last().toObject().value("url").toString();
+		if (o.avatar.startsWith(QLatin1String("//")))
+			o.avatar.prepend(QLatin1String("https:"));
 		if (QString::fromLatin1(key) == "liveChatMembershipItemRenderer")
 			o.system = simpleText(r.value("headerSubtext").toObject());
 		QString author = simpleText(r.value("authorName").toObject());
@@ -385,6 +411,131 @@ QJsonArray pinnedFromPage(const QString &html, const QString &channel)
 	return out;
 }
 
+namespace {
+
+QString runsText(const QJsonObject &obj)
+{
+	QString out;
+	for (const QJsonValue r : obj.value("runs").toArray())
+		out += r.toObject().value("text").toString();
+	return out.isEmpty() ? obj.value("simpleText").toString() : out;
+}
+
+QJsonObject pollFromRenderer(const QJsonObject &poll)
+{
+	const QString id = poll.value("liveChatPollId").toString();
+	const QJsonObject header = poll.value("header").toObject().value("pollHeaderRenderer").toObject();
+	QList<QPair<QString, double>> options;
+	for (const QJsonValue v : poll.value("choices").toArray()) {
+		const QJsonObject choice = v.toObject();
+		double percent = choice.value("voteRatio").toDouble(-1) * 100;
+		if (percent < 0) {
+			QString text = simpleText(choice.value("votePercentage").toObject());
+			text.remove('%');
+			percent = text.trimmed().toDouble();
+		}
+		options.append({runsText(choice.value("text").toObject()), percent});
+	}
+	if (options.isEmpty())
+		return {};
+	// "@canal • hace 3 h • 1149 votos": se queda lo último, el número de votos.
+	QString total;
+	for (const QJsonValue r : header.value("metadataText").toObject().value("runs").toArray()) {
+		const QString text = r.toObject().value("text").toString().trimmed();
+		if (text.contains(QRegularExpression(QStringLiteral("\\d"))) && !text.startsWith('@'))
+			total = text;
+	}
+	return pollEvent("youtube", id, runsText(header.value("pollQuestion").toObject()), "poll", options, total, false);
+}
+
+QJsonObject pinnedFromBanner(const QJsonObject &banner, const QString &channel)
+{
+	if (banner.value("bannerType").toString() != QLatin1String("LIVE_CHAT_BANNER_TYPE_PINNED_MESSAGE"))
+		return {};
+	const QJsonObject item = banner.value("contents").toObject();
+	const QJsonObject message =
+		toMessage(QJsonObject{{"addChatItemAction", QJsonObject{{"item", item}}}}, channel);
+	return message.isEmpty() ? QJsonObject() : pinnedEvent("youtube", message);
+}
+
+// ytInitialData del chat, en cualquier nivel: la primera aparición de `key`.
+QJsonObject findKey(const QJsonValue &value, const QString &key, int depth = 0)
+{
+	if (depth > 24)
+		return {};
+	if (value.isArray()) {
+		for (const QJsonValue v : value.toArray()) {
+			const QJsonObject found = findKey(v, key, depth + 1);
+			if (!found.isEmpty())
+				return found;
+		}
+	} else if (value.isObject()) {
+		const QJsonObject o = value.toObject();
+		for (auto it = o.begin(); it != o.end(); ++it) {
+			if (it.key() == key && it.value().isObject())
+				return it.value().toObject();
+			const QJsonObject found = findKey(it.value(), key, depth + 1);
+			if (!found.isEmpty())
+				return found;
+		}
+	}
+	return {};
+}
+
+} // namespace
+
+QJsonObject toChatEvent(const QJsonObject &action, const QString &channel)
+{
+	if (action.contains("updateLiveChatPollAction"))
+		return pollFromRenderer(
+			action.value("updateLiveChatPollAction").toObject().value("pollToUpdate").toObject().value("pollRenderer").toObject());
+	if (action.contains("showLiveChatActionPanelAction")) {
+		const QJsonObject poll = action.value("showLiveChatActionPanelAction")
+						 .toObject()
+						 .value("panelToShow")
+						 .toObject()
+						 .value("liveChatActionPanelRenderer")
+						 .toObject()
+						 .value("contents")
+						 .toObject()
+						 .value("pollRenderer")
+						 .toObject();
+		return poll.isEmpty() ? QJsonObject() : pollFromRenderer(poll);
+	}
+	if (action.contains("closeLiveChatActionPanelAction"))
+		return removeEvent("poll", "youtube");
+	if (action.contains("addBannerToLiveChatCommand"))
+		return pinnedFromBanner(action.value("addBannerToLiveChatCommand")
+						.toObject()
+						.value("bannerRenderer")
+						.toObject()
+						.value("liveChatBannerRenderer")
+						.toObject(),
+					channel);
+	if (action.contains("removeBannerForLiveChatCommand"))
+		return removeEvent("pinned", "youtube");
+	return {};
+}
+
+QJsonArray eventsFromPage(const QString &html, const QString &channel)
+{
+	QJsonArray out;
+	const QJsonObject data = initialData(html);
+	const QJsonObject poll = findKey(data, "pollRenderer");
+	if (!poll.isEmpty()) {
+		const QJsonObject event = pollFromRenderer(poll);
+		if (!event.isEmpty())
+			out.append(event);
+	}
+	const QJsonObject banner = findKey(data, "liveChatBannerRenderer");
+	if (!banner.isEmpty()) {
+		const QJsonObject event = pinnedFromBanner(banner, channel);
+		if (!event.isEmpty())
+			out.append(event);
+	}
+	return out;
+}
+
 QJsonObject toDeletion(const QJsonObject &action)
 {
 	// A moderator deleted one message (targetItemId) or hid / banned a user (externalChannelId, the
@@ -520,6 +671,9 @@ protected:
 			seenPinned_.insert(id);
 			post_(pinned);
 		}
+		// La encuesta y el mensaje fijado que ya había al conectar.
+		for (const QJsonValue v : eventsFromPage(html, source_.channel))
+			post_(v.toObject());
 		bool first = true;
 		int failures = 0, emptyPolls = 0;
 		while (!stopped() && !continuation.isEmpty()) {
@@ -554,6 +708,10 @@ protected:
 			for (const QJsonValue a : lc.value("actions").toArray()) {
 				QJsonObject m = toMessage(a.toObject(), source_.channel);
 				if (m.isEmpty()) {
+					if (const QJsonObject event = toChatEvent(a.toObject(), source_.channel); !event.isEmpty()) {
+						post_(event);
+						continue;
+					}
 					m = toDeletion(a.toObject());
 					if (first)
 						continue;

@@ -249,12 +249,47 @@ private slots:
 		QCOMPARE(v.voice, QString());
 		QCOMPARE(v.ratePercent, 50);
 		QVERIFY(v.readAuthor);
+		QVERIFY(!v.featuredOnly);
+		QVERIFY(!v.supportOnly);
 		QVERIFY(v.readsPlatform("twitch"));
 		QVERIFY(v.readsPlatform("starvios"));
 		QCOMPARE(v.maxLength, 200);
 		QCOMPARE(v.soundFile, QString());
 		QCOMPARE(v.soundCooldownMs, 1500);
 		QCOMPARE(VoiceSettings::fromJson(QJsonObject()), v);
+	}
+
+	void supportOnlyReadsDonationsAndSubscriptions()
+	{
+		SpeechOptions options;
+		options.allowedPlatforms = {"twitch", "youtube", "kick"};
+		options.supportOnly = true;
+		auto message = [](const char *platform, const char *kind, const char *text) {
+			return QJsonObject{{"platform", platform}, {"kind", kind}, {"author", "Ana"},
+					   {"parts", QJsonArray{QJsonObject{{"type", "text"}, {"text", text}}}}};
+		};
+		// El chat normal no se lee.
+		QVERIFY(speechTextForMessage(message("twitch", "chat", "hola"), options).isEmpty());
+		// Donaciones y suscripciones, sí.
+		QJsonObject superChat = message("youtube", "highlight", "gracias");
+		superChat.insert("amount", "$5.00");
+		QVERIFY(!speechTextForMessage(superChat, options).isEmpty());
+		QJsonObject sub = message("twitch", "highlight", "");
+		sub.insert("system", "Ana subscribed for 3 months");
+		QVERIFY(!speechTextForMessage(sub, options).isEmpty());
+		// Un canje de recompensa y un anuncio están destacados, pero no son apoyo.
+		QJsonObject reward = message("kick", "highlight", "ya");
+		reward.insert("systemKey", "Event.Reward");
+		reward.insert("system", "Ana redeemed Hidratarse");
+		QVERIFY(!isSupportMessage(reward));
+		QVERIFY(speechTextForMessage(reward, options).isEmpty());
+		QJsonObject announcement = message("twitch", "highlight", "aviso");
+		announcement.insert("accent", "#9146ff");
+		QVERIFY(speechTextForMessage(announcement, options).isEmpty());
+		// Sin la opción, todo se lee como siempre.
+		options.supportOnly = false;
+		QVERIFY(!speechTextForMessage(message("twitch", "chat", "hola"), options).isEmpty());
+		QVERIFY(!speechTextForMessage(reward, options).isEmpty());
 	}
 
 	void voiceSettingsRoundTripAndClamp()
@@ -265,6 +300,8 @@ private slots:
 		v.voice = "com.apple.voice.Monica";
 		v.ratePercent = 70;
 		v.readAuthor = false;
+		v.featuredOnly = true;
+		v.supportOnly = true;
 		v.mutedPlatforms = {"kick"};
 		v.maxLength = 300;
 		v.soundFile = "/tmp/ding.wav";
@@ -273,6 +310,10 @@ private slots:
 		QVERIFY(!v.readsPlatform("kick"));
 		QVERIFY(v.readsPlatform("twitch"));
 		QCOMPARE(v.toJson().value("mode").toString(), QString("both"));
+		QVERIFY(v.toJson().value("featuredOnly").toBool());
+		VoiceSettings all = v;
+		all.featuredOnly = false;
+		QVERIFY(all != v);
 
 		const VoiceSettings odd = VoiceSettings::fromJson(
 			QJsonObject{{"mode", "shout"}, {"rate", 500}, {"maxLength", 1}, {"soundCooldown", -5}});
@@ -562,11 +603,12 @@ private slots:
 		o.includeAuthor = true;
 		QCOMPARE(speechTextForMessage(message("", "Ana", "twitch", sys), o), QString("Ana se suscribió por 6 meses"));
 		QCOMPARE(speechTextForMessage(message("gracias", "Ana", "twitch", sys), o),
-			 QString("Ana se suscribió por 6 meses. gracias"));
+			 QString("Ana dice: gracias")); // con comentario, el aviso no se lee
 
 		sys.system = "Miembro hace 6 meses!";
 		QCOMPARE(speechTextForMessage(message("gracias", "Ana", "youtube", sys), o),
-			 QString("Ana, Miembro hace 6 meses! gracias"));
+			 QString("Ana dice: gracias"));
+		QCOMPARE(speechTextForMessage(message("", "Ana", "youtube", sys), o), QString("Ana, Miembro hace 6 meses!"));
 		o.includeAuthor = false;
 		QCOMPARE(speechTextForMessage(message("", "Ana", "youtube", sys), o), QString("Miembro hace 6 meses!"));
 	}

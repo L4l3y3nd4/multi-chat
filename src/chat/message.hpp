@@ -5,11 +5,18 @@
 //     systemKey, systemArgs[], authorKey, action, recovered, ts }
 //   system/author hold English until ChatManager calls localizeMessage().
 //   parts: [{type:"text", text}, {type:"emote", url, name}]
+//   avatar: https URL of the author's picture (YouTube, TikTok, Starvios); login: see avatarKey()
 //   kind:  "chat" | "highlight" (Super Chat, bits, subs, raids...)
+//   badgeImages: [{url, title, role}] the platform's own badge pictures, most important first;
+//     role names the badges[] entry the picture stands for ("moderator", "subscriber"...), empty
+//     for cosmetic ones (events, levels, bits).
+//   reply: {author, text} the message this one answers · first: the author's first message in
+//   the channel · accent: #rrggbb to highlight it with (announcements, rewards)
 
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPair>
 #include <QString>
 #include <QStringList>
 
@@ -57,7 +64,21 @@ struct MessageOptions {
 	QString authorId; // stable platform user id, used to match moderation events
 	bool action = false; // /me de Twitch
 	bool recovered = false; // llegó tarde al reconectar: se muestra, pero no se lee en voz alta
+	QJsonArray badgeImages; // see badgeImage()
+	QString replyAuthor;    // the message this one answers
+	QString replyText;
+	bool first = false;     // first message of this user in the channel
+	QString accent;         // #rrggbb
+	QString avatar;         // https URL of the author's profile picture, when the platform sends it
+	QString login;          // author's handle for a later picture lookup (Kick slug); see avatarKey()
 };
+
+// What identifies the author for a profile picture lookup when the message has no `avatar`:
+// "twitch:<user id>" or "kick:<slug>"; empty when there is nothing to look up.
+QString avatarKey(const QJsonObject &message);
+
+// One entry of badgeImages. Empty (skipped) when the url is not https.
+QJsonObject badgeImage(const QString &url, const QString &title, const QString &role = QString());
 
 QJsonObject textPart(const QString &text);
 QJsonObject emotePart(const QString &url, const QString &name);
@@ -74,6 +95,20 @@ QJsonObject clearChannel(const QString &platform);
 bool isDeletion(const QJsonObject &object);
 // True if the deletion event affects the message. Never matches across sources (channels).
 bool deletionMatches(const QJsonObject &deletion, const QJsonObject &message);
+// Things on the chat that are not messages, posted by connectors through the same PostFn and
+// kept by ChatManager (the latest of each type per source) for the pages and the dock:
+//   {type: "poll", platform, id, title, kind: "poll"|"prediction", options: [{text, percent}],
+//    total, closed}                       a poll or prediction, updated as votes come in
+//   {type: "pinned", platform, message}   the message pinned on top of the chat
+//   {type: "roomstate", platform, modes}  chat modes: ["subs", "followers:10", "slow:30", "emotes"]
+//   any of them with remove: true         it ended
+bool isChatEvent(const QJsonObject &object);
+QJsonObject pollEvent(const QString &platform, const QString &id, const QString &title, const QString &kind,
+		      const QList<QPair<QString, double>> &options, const QString &total, bool closed);
+QJsonObject pinnedEvent(const QString &platform, const QJsonObject &message);
+QJsonObject roomStateEvent(const QString &platform, const QStringList &modes);
+QJsonObject removeEvent(const QString &type, const QString &platform);
+
 // Local moderation from the dock ("Hide message", "Hide user"): deletion events built from a
 // stored message, scoped to its source. Empty if the message lacks the needed fields.
 QJsonObject hideMessage(const QJsonObject &message);

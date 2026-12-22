@@ -143,6 +143,40 @@ Release parseLatestRelease(const QJsonObject &json, const QString &assetSuffix)
 	return r;
 }
 
+Release releaseFromTagUrl(const QString &tagUrl, const QString &repo, const QString &assetSuffix)
+{
+	Release r;
+	const QString prefix = QStringLiteral("https://github.com/%1/releases/tag/v").arg(repo);
+	const QString url = tagUrl.trimmed();
+	static const QRegularExpression version(QStringLiteral("^\\d+(\\.\\d+){1,3}$"));
+	if (!url.startsWith(prefix) || !version.match(url.mid(prefix.size())).hasMatch())
+		return r;
+	r.version = url.mid(prefix.size());
+	r.page = url;
+	r.assetName = QStringLiteral("obs-multichat-%1%2").arg(r.version, assetSuffix);
+	const QString base = QStringLiteral("https://github.com/%1/releases/download/v%2/").arg(repo, r.version);
+	r.url = base + r.assetName;
+	r.sumsUrl = base + QStringLiteral("SHA256SUMS");
+	return r;
+}
+
+QString changelogSection(const QString &changelog, const QString &version)
+{
+	QStringList lines;
+	bool inside = false;
+	for (const QString &line : changelog.split('\n')) {
+		if (line.startsWith(QLatin1String("## "))) {
+			if (inside)
+				break;
+			inside = line.mid(3).trimmed() == version;
+			continue;
+		}
+		if (inside)
+			lines << line;
+	}
+	return lines.join('\n').trimmed();
+}
+
 Release fetchLatestRelease(const QString &repo, const QString &assetSuffix)
 {
 	net::Response res = net::get(("https://api.github.com/repos/" + repo + "/releases/latest").toStdString(),

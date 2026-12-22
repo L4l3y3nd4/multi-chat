@@ -33,7 +33,9 @@ QList<ViewerItem> viewerItems(const QJsonObject &config, const QJsonArray &chann
 // El total se muestra si hay más de un canal y al menos uno con espectadores conocidos.
 int viewerTotal(const QJsonObject &config, const QList<ViewerItem> &items)
 {
-	if (!config.value("total").toBool() || items.size() < 2)
+	// "Solo el total" lo muestra siempre, aunque haya un solo canal.
+	const bool onlyTotal = config.value("layout").toString() == "total";
+	if (!onlyTotal && (!config.value("total").toBool() || items.size() < 2))
 		return -1;
 	int total = -1;
 	for (const ViewerItem &item : items)

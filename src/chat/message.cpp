@@ -74,6 +74,7 @@ const QHash<QString, QString> &englishTexts()
 		{"Event.ChestUnnamed", "Someone sent a treasure chest"},
 		{"Detail.TwitchTokenInvalid", "Twitch token invalid or expired: no followers or redemptions"},
 		{"Detail.TwitchTokenScopes", "Twitch token missing permissions: %1"},
+		{"Event.KicksGift", "%1 sent %2"},
 		{"Detail.WaitingLive", "waiting for the stream to start"},
 		{"Error.Connect", "couldn't connect: %1"},
 		{"Error.Responded", "%1 responded %2"},
@@ -130,6 +131,24 @@ QJsonObject textPart(const QString &text)
 	return QJsonObject{{"type", "text"}, {"text", text}};
 }
 
+QString avatarKey(const QJsonObject &message)
+{
+	if (message.contains("avatar") || message.value("channel").toString() == QLatin1String("demo"))
+		return {};
+	const QString platform = message.value("platform").toString();
+	if (platform == QLatin1String("twitch")) {
+		const QString id = message.value("authorId").toString();
+		return id.isEmpty() ? QString() : QStringLiteral("twitch:") + id;
+	}
+	if (platform == QLatin1String("kick")) {
+		// Va en la dirección de la consulta: solo lo que puede ser un slug.
+		static const QRegularExpression valid(QStringLiteral("^[a-z0-9_-]{1,64}$"));
+		const QString slug = message.value("login").toString();
+		return valid.match(slug).hasMatch() ? QStringLiteral("kick:") + slug : QString();
+	}
+	return {};
+}
+
 QJsonObject emotePart(const QString &url, const QString &name)
 {
 	return QJsonObject{{"type", "emote"}, {"url", url}, {"name", name}};
@@ -167,7 +186,64 @@ QJsonObject makeMessage(const QString &platform, const QString &channel, const Q
 		m.insert("action", true);
 	if (o.recovered)
 		m.insert("recovered", true);
+	if (o.avatar.startsWith(QLatin1String("https://")))
+		m.insert("avatar", o.avatar);
+	if (!o.login.isEmpty())
+		m.insert("login", o.login);
+	if (!o.badgeImages.isEmpty())
+		m.insert("badgeImages", o.badgeImages);
+	if (!o.replyAuthor.isEmpty())
+		m.insert("reply", QJsonObject{{"author", o.replyAuthor}, {"text", o.replyText.left(300)}});
+	if (o.first)
+		m.insert("first", true);
+	static const QRegularExpression hex(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+	if (hex.match(o.accent).hasMatch())
+		m.insert("accent", o.accent.toLower());
 	return m;
+}
+
+QJsonObject badgeImage(const QString &url, const QString &title, const QString &role)
+{
+	if (!url.startsWith(QLatin1String("https://")))
+		return {};
+	QJsonObject b{{"url", url}, {"title", title}};
+	if (!role.isEmpty())
+		b.insert("role", role);
+	return b;
+}
+
+bool isChatEvent(const QJsonObject &object)
+{
+	const QString type = object.value("type").toString();
+	return type == QLatin1String("poll") || type == QLatin1String("pinned") || type == QLatin1String("roomstate");
+}
+
+QJsonObject pollEvent(const QString &platform, const QString &id, const QString &title, const QString &kind,
+		      const QList<QPair<QString, double>> &options, const QString &total, bool closed)
+{
+	QJsonArray list;
+	for (const auto &[text, percent] : options)
+		list.append(QJsonObject{{"text", text.left(120)}, {"percent", std::clamp(percent, 0.0, 100.0)}});
+	QJsonObject e{{"type", "poll"}, {"platform", platform}, {"id", id},          {"title", title.left(200)},
+		      {"kind", kind},   {"options", list},       {"closed", closed}};
+	if (!total.isEmpty())
+		e.insert("total", total);
+	return e;
+}
+
+QJsonObject pinnedEvent(const QString &platform, const QJsonObject &message)
+{
+	return {{"type", "pinned"}, {"platform", platform}, {"message", message}};
+}
+
+QJsonObject roomStateEvent(const QString &platform, const QStringList &modes)
+{
+	return {{"type", "roomstate"}, {"platform", platform}, {"modes", QJsonArray::fromStringList(modes)}};
+}
+
+QJsonObject removeEvent(const QString &type, const QString &platform)
+{
+	return {{"type", type}, {"platform", platform}, {"remove", true}};
 }
 
 QJsonObject deleteMessage(const QString &platform, const QString &id)

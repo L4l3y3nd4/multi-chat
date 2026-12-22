@@ -139,8 +139,22 @@ FetchResult parseFetchResult(QByteArrayView data)
 namespace {
 
 struct User {
-	QString nickname, handle;
+	QString nickname, handle, avatar;
 };
+
+// Image: la primera dirección https de url_list (campo 1).
+QString imageUrl(QByteArrayView data)
+{
+	Proto p(data);
+	while (p.next()) {
+		if (p.field() != 1)
+			continue;
+		const QString url = p.string();
+		if (url.startsWith(QLatin1String("https://")))
+			return url;
+	}
+	return {};
+}
 
 User parseUser(QByteArrayView data)
 {
@@ -151,6 +165,8 @@ User parseUser(QByteArrayView data)
 			u.nickname = p.string();
 		else if (p.field() == 38)
 			u.handle = p.string();
+		else if (p.field() == 9 && u.avatar.isEmpty()) // avatar_thumb
+			u.avatar = imageUrl(p.bytes());
 	}
 	return u;
 }
@@ -194,6 +210,7 @@ QJsonObject chatMessage(QByteArrayView data, const QString &channel)
 	}
 	if (content.isEmpty())
 		return {};
+	o.avatar = user.avatar;
 	return makeMessage("tiktok", channel, authorName(user), QJsonArray{textPart(content)}, o);
 }
 
@@ -239,6 +256,7 @@ QJsonObject giftMessage(QByteArrayView data, const QString &channel)
 	const QString count = repeat > 1 ? QStringLiteral("%1× ").arg(repeat) : QString();
 	o.systemText = name.isEmpty() ? Text{"Event.GiftUnnamed", {authorName(user), count}}
 				      : Text{"Event.Gift", {authorName(user), count, name}};
+	o.avatar = user.avatar;
 	return makeMessage("tiktok", channel, authorName(user), QJsonArray(), o);
 }
 

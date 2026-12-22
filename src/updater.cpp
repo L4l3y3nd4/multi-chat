@@ -164,9 +164,8 @@ void Updater::check(bool manual)
 		curl->deleteLater();
 		busy_ = false;
 		if (code != 0) {
-			obs_log(LOG_INFO, "could not check for updates (curl %d)", code);
-			if (manual)
-				fail(i18n::tr("Update.CheckFailed"), QString("%1 %2: %3").arg(tool(curl), QString::number(code), error));
+			obs_log(LOG_INFO, "could not check for updates through the API (curl %d): trying without it", code);
+			checkWithoutApi(manual, QString("%1 %2: %3").arg(tool(curl), QString::number(code), error));
 			return;
 		}
 		handleRelease(json, manual);
@@ -195,6 +194,71 @@ void Updater::handleRelease(const QByteArray &json, bool manual)
 			fail(i18n::tr("Update.CheckFailed"), i18n::tr("Update.Problem.NoAsset").arg(QString::fromLatin1(kAssetSuffix)));
 		return;
 	}
+	offer(release, manual);
+}
+
+void Updater::checkWithoutApi(bool manual, const QString &apiError)
+{
+	// curl sigue la redirección de /releases/latest y dice dónde acabó: .../releases/tag/v<versión>.
+	busy_ = true;
+	auto *curl = new QProcess(this);
+	connect(curl, &QProcess::finished, this, [this, curl, manual, apiError](int code, QProcess::ExitStatus) {
+		const QString url = QString::fromUtf8(curl->readAllStandardOutput()).trimmed();
+		curl->deleteLater();
+		busy_ = false;
+		const chat::Release release =
+			chat::releaseFromTagUrl(url, QStringLiteral("alejox/multi-chat"), QString::fromLatin1(kAssetSuffix));
+		if (code != 0 || release.version.isEmpty()) {
+			obs_log(LOG_INFO, "could not check for updates without the API either (curl %d)", code);
+			if (manual)
+				fail(i18n::tr("Update.CheckFailed"), apiError);
+			return;
+		}
+		if (chat::isNewerVersion(release.version, QString::fromLatin1(PLUGIN_VERSION)))
+			fetchNotes(release, manual);
+		else
+			offer(release, manual);
+	});
+	connect(curl, &QProcess::errorOccurred, this, [this, curl, manual, apiError](QProcess::ProcessError error) {
+		if (error != QProcess::FailedToStart)
+			return;
+		curl->deleteLater();
+		busy_ = false;
+		if (manual)
+			fail(i18n::tr("Update.CheckFailed"), apiError);
+	});
+	curl->start(systemTool("curl"), {"-fsSL", "--max-time", "20", "-o", QProcess::nullDevice(), "-w", "%{url_effective}",
+					 QString::fromUtf8(kReleasesPage)});
+}
+
+// Las novedades de esa versión, de su CHANGELOG.md. Si no se pueden traer, se ofrece igual sin ellas.
+void Updater::fetchNotes(chat::Release release, bool manual)
+{
+	busy_ = true;
+	auto *curl = new QProcess(this);
+	connect(curl, &QProcess::finished, this, [this, curl, release, manual](int code, QProcess::ExitStatus) mutable {
+		const QString changelog = QString::fromUtf8(curl->readAllStandardOutput());
+		curl->deleteLater();
+		busy_ = false;
+		if (code == 0)
+			release.notes = chat::changelogSection(changelog, release.version);
+		offer(release, manual);
+	});
+	connect(curl, &QProcess::errorOccurred, this, [this, curl, release, manual](QProcess::ProcessError error) {
+		if (error != QProcess::FailedToStart)
+			return;
+		curl->deleteLater();
+		busy_ = false;
+		offer(release, manual);
+	});
+	curl->start(systemTool("curl"),
+		    {"-fsSL", "--max-time", "20",
+		     QStringLiteral("https://raw.githubusercontent.com/alejox/multi-chat/v%1/CHANGELOG.md").arg(release.version)});
+}
+
+void Updater::offer(const chat::Release &release, bool manual)
+{
+	const QString current = QString::fromLatin1(PLUGIN_VERSION);
 	if (!chat::isNewerVersion(release.version, current)) {
 		if (manual)
 			QMessageBox::information(mainWindow(), i18n::tr("Update.Title"), i18n::tr("Update.UpToDate").arg(current));

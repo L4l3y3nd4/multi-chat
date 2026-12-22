@@ -59,6 +59,11 @@ struct VoiceSettings {
 	QString voice;          // synthesizer voice id; empty = the system default
 	int ratePercent = 50;   // 50 = normal speed
 	bool readAuthor = true;
+	// Only the messages the streamer features (click in the dock) are read or make a sound.
+	bool featuredOnly = false;
+	// Only donations and subscriptions are read (tts::isSupportMessage). With featuredOnly also
+	// on, both are read: the featured messages and the donations and subscriptions.
+	bool supportOnly = false;
 	QStringList mutedPlatforms; // platform ids whose messages are not read
 	int maxLength = 200;        // characters of the content, the author not counted
 	QString soundFile;          // WAV for the notification sound; empty = the built-in chime

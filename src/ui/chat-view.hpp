@@ -9,6 +9,8 @@
 #include <QTextBrowser>
 
 class QLabel;
+class QMovie;
+class QTimer;
 class QToolButton;
 
 // Vista de mensajes. Los emotes se descargan aparte y se pintan cuando llegan.
@@ -33,6 +35,8 @@ public:
 	// Shows only the messages matching the query (chat::matchesSearch); empty shows all.
 	void setSearch(const QString &query);
 	void setShowTimestamps(bool show);
+	// The author's profile picture before each message (see AvatarCache).
+	void setShowAvatars(bool show);
 	// Messages currently on screen (after hidden chats and the search).
 	int shownCount() const;
 
@@ -54,6 +58,8 @@ protected:
 	void mouseReleaseEvent(QMouseEvent *event) override;
 	void keyPressEvent(QKeyEvent *event) override;
 	void resizeEvent(QResizeEvent *event) override;
+	void showEvent(QShowEvent *event) override;
+	void hideEvent(QHideEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;
 	// Copying a selection gives plain text only.
 	QMimeData *createMimeDataFromSelection() const override;
@@ -63,6 +69,7 @@ private:
 	void rebuild();
 	bool isAtBottom() const;
 	void imageReady(const QString &url);
+	void animate(const QString &url);
 	void updatePill();
 	void placeFeaturedBar();
 	QColor featuredColor() const;
@@ -75,6 +82,8 @@ private:
 	QSet<QString> hidden_;
 	QString search_;
 	bool timestamps_ = false;
+	bool avatars_ = false;
+	QTimer *avatarRebuild_ = nullptr; // llegaron fotos de Twitch o Kick: se repinta una sola vez
 	int emoteSize_ = 22;
 	QToolButton *pill_ = nullptr; // "↓ N new" while scrolled up
 	QWidget *featuredBar_ = nullptr;
@@ -82,4 +91,6 @@ private:
 	QToolButton *featuredPause_ = nullptr;
 	int unread_ = 0;
 	bool rebuilding_ = false;
+	// Los GIF del chat que se están animando (los últimos pocos; el resto se queda quieto).
+	QList<QMovie *> movies_;
 };

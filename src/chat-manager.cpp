@@ -1,4 +1,5 @@
 #include "chat-manager.hpp"
+#include "chat/emotes.hpp"
 #include "platforms-registry.hpp"
 #include "chat/platforms.hpp"
 
@@ -73,6 +74,7 @@ void ChatManager::load()
 	filters_ = chat::FilterRules::fromJson(cfg.value("filters").toObject());
 	demo_ = chat::testMessagesEnabled(cfg);
 	voice_ = tts::VoiceSettings::fromJson(cfg.value("voice").toObject());
+	chat::emotes::setEnabled(cfg.value("thirdPartyEmotes").toBool(true));
 	configure(chat::chatEntriesFromJson(cfg), cfg.value("mode").toString() == "always" ? Mode::Always : Mode::Auto);
 }
 
@@ -160,6 +162,20 @@ void ChatManager::setTwitchSetting(const QString &key, const QString &value)
 	tick();
 }
 
+void ChatManager::setThirdPartyEmotes(bool on)
+{
+	if (on == thirdPartyEmotes())
+		return;
+	config_.insert("thirdPartyEmotes", on);
+	chat::emotes::setEnabled(on);
+	save();
+	// Los emotes se piden al conectar: se reconectan los chats que los usan.
+	for (auto &s : sources_)
+		if (s->connector && (s->info.platform == "twitch" || s->info.platform == "kick"))
+			disconnectSource(*s);
+	tick();
+}
+
 void ChatManager::storeTwitchTokens(const QString &token, const QString &refresh)
 {
 	if (token.isEmpty())
@@ -240,6 +256,13 @@ void ChatManager::runTwitchAction(const QString &channel, const QVariant &comman
 			},
 			Qt::QueuedConnection);
 	});
+}
+
+void ChatManager::sendTestSupport()
+{
+	QJsonObject message = chat::testSupportMessage(testSupportIndex_++, QStringLiteral("demo"));
+	message.insert("source", QStringLiteral("demo:demo"));
+	receive(message);
 }
 
 void ChatManager::adoptLegacyPreview(bool legacyPreview)
@@ -466,6 +489,10 @@ void ChatManager::receive(QJsonObject object)
 		applyDeletion(object);
 		return;
 	}
+	if (chat::isChatEvent(object)) {
+		applyChatEvent(object);
+		return;
+	}
 	chat::localizeMessage(object, env_.translate);
 	if (chat::isFiltered(object, filters_))
 		return;
@@ -480,6 +507,51 @@ void ChatManager::applyDeletion(QJsonObject deletion)
 	if (featured_.forget(deletion))
 		clearFeatured();
 	emit deleted(deletion);
+}
+
+void ChatManager::applyChatEvent(QJsonObject event)
+{
+	const QString key = event.value("source").toString() + '|' + event.value("type").toString();
+	if (event.value("remove").toBool()) {
+		if (!events_.remove(key))
+			return;
+	} else {
+		// El mensaje fijado se traduce y se filtra como cualquier otro.
+		if (event.contains("message")) {
+			QJsonObject pinned = event.value("message").toObject();
+			pinned.insert("source", event.value("source"));
+			chat::localizeMessage(pinned, env_.translate);
+			if (chat::isFiltered(pinned, filters_))
+				return;
+			event.insert("message", pinned);
+		}
+		if (events_.value(key) == event)
+			return;
+		events_.insert(key, event);
+	}
+	emit chatEvent(event);
+}
+
+void ChatManager::dropChatEvents(const QString &source)
+{
+	for (auto it = events_.begin(); it != events_.end();) {
+		if (it.key().startsWith(source + '|')) {
+			QJsonObject removal = chat::removeEvent(it->value("type").toString(), it->value("platform").toString());
+			removal.insert("source", source);
+			it = events_.erase(it);
+			emit chatEvent(removal);
+		} else {
+			++it;
+		}
+	}
+}
+
+QJsonArray ChatManager::chatEvents() const
+{
+	QJsonArray out;
+	for (const QJsonObject &e : events_)
+		out.append(e);
+	return out;
 }
 
 bool ChatManager::wants(const Source &s) const
@@ -563,6 +635,7 @@ void ChatManager::disconnectSource(Source &s)
 	s.generation = 0;
 	s.status = "idle";
 	s.detail.clear();
+	dropChatEvents(s.info.key);
 }
 
 void ChatManager::reapRetired(bool wait)

@@ -49,6 +49,30 @@ const BADGES = { owner: 'HOST', moderator: 'MOD', vip: 'VIP', subscriber: 'SUB',
 function badgeLabel(b, c) {
   return b === 'member' && typeof c.memberBadge === 'string' && c.memberBadge ? c.memberBadge : BADGES[b];
 }
+// Insignias de un mensaje: las imágenes de la plataforma (badgeImages) y, para los roles que no
+// tienen imagen, la pastilla de texto. c.badgeStyle 'text' deja solo las pastillas; c.badgeSet
+// 'roles' deja solo rol y suscripción (fuera eventos, niveles y bits). Como mucho 5 imágenes.
+function renderBadges(parent, m, c) {
+  const images = c.badgeStyle === 'text' || !Array.isArray(m.badgeImages) ? []
+    : m.badgeImages.filter(b => b && safeUrl(b.url) && (c.badgeSet !== 'roles' || b.role)).slice(0, 5);
+  const covered = new Set(images.map(b => b.role).filter(Boolean));
+  for (const b of images) {
+    const img = el('img', 'bimg');
+    img.src = safeUrl(b.url);
+    img.alt = img.title = typeof b.title === 'string' ? b.title : '';
+    img.onerror = () => img.remove();
+    parent.appendChild(img);
+  }
+  for (const b of Array.isArray(m.badges) ? m.badges : [])
+    if (own(BADGES, b) && !covered.has(b)) parent.appendChild(el('span', 'badge b-' + b, badgeLabel(b, c)));
+}
+
+// El color de realce de un mensaje: el suyo (anuncios, canjes) o el de la plataforma.
+function accentOf(m) {
+  if (typeof m.accent === 'string' && /^#[0-9a-f]{6}$/i.test(m.accent)) return m.accent;
+  return typeof PLATFORMS !== 'undefined' && own(PLATFORMS, m.platform) ? PLATFORMS[m.platform] : '#888';
+}
+
 const FALLBACK = ['#FF6B6B', '#4FC3F7', '#FFD54F', '#81C784', '#BA68C8', '#FF8A65', '#4DD0E1', '#F06292', '#AED581', '#9575CD'];
 
 function nameColor(hex, name) {
@@ -85,6 +109,29 @@ function el(tag, cls, text) {
   return e;
 }
 
+// Cómo se acomoda la foto de perfil: posición (clase av-right / av-top), tamaño (--avs) y forma (--avr).
+function applyAvatarLayout(c) {
+  const body = document.body, root = document.documentElement.style;
+  const pos = c.avatarPos === 'right' || c.avatarPos === 'top' ? c.avatarPos : 'left';
+  body.classList.toggle('av-right', pos === 'right');
+  body.classList.toggle('av-top', pos === 'top');
+  const sizes = { small: 0.75, medium: 1, large: 1.4, xlarge: 1.9 };
+  root.setProperty('--avs', String(Object.prototype.hasOwnProperty.call(sizes, c.avatarSize) ? sizes[c.avatarSize] : 1));
+  root.setProperty('--avr', c.avatarShape === 'square' ? '0' : c.avatarShape === 'rounded' ? '22%' : '50%');
+}
+
+
+// La foto de perfil de quien escribe (m.avatar), o null. Si no carga, se quita sin dejar hueco.
+function avatarImage(url) {
+  const src = safeUrl(url);
+  if (!src) return null;
+  const img = el('img', 'avatar');
+  img.alt = '';
+  img.src = src;
+  img.onerror = () => img.remove();
+  return img;
+}
+
 function platformIcon(platform) {
   const icon = el('span', 'pf');
   // ICONS son SVG fijos de icons.js; la plataforma solo elige cuál.
@@ -94,4 +141,4 @@ function platformIcon(platform) {
 
 // Node (tests/overlay-js.test.js) loads this file as a module; the pages ignore this.
 if (typeof module !== 'undefined')
-  module.exports = { applyCustomCss, applyTextStyle, own, authorColor, BADGES, badgeLabel, FALLBACK, nameColor, safeUrl, el, platformIcon };
+  module.exports = { applyCustomCss, applyTextStyle, own, authorColor, BADGES, badgeLabel, renderBadges, accentOf, FALLBACK, nameColor, safeUrl, el, platformIcon, avatarImage };

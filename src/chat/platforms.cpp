@@ -482,18 +482,12 @@ protected:
 				parts.append(emotePart("https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0",
 						       "Kappa"));
 			}
-			const int roll = rng->bounded(100);
-			const QString name = QString::fromUtf8(u.name);
-			if (roll < 5) {
-				o.kind = "highlight";
-				o.amount = QString::fromLatin1(
-					QList<const char *>{"$5.00", "$20.00", "500 bits"}[rng->bounded(3)]);
-			} else if (roll < 8) {
-				o.kind = "highlight";
-				o.systemText = Text{"Event.SubMonths", {name, QStringLiteral("6")}};
-				parts = QJsonArray();
+			// De vez en cuando, un mensaje de apoyo (donación, suscripción, regalo, raid).
+			if (rng->bounded(100) < 8) {
+				post_(testSupportMessage(rng->bounded(6), source_.channel));
+				continue;
 			}
-			post_(makeMessage(QString::fromLatin1(u.platform), source_.channel, name, parts, o));
+			post_(makeMessage(QString::fromLatin1(u.platform), source_.channel, QString::fromUtf8(u.name), parts, o));
 		}
 	}
 };
@@ -504,4 +498,62 @@ std::shared_ptr<Connector> create(const SourceInfo &s, Connector::PostFn post, C
 }
 
 } // namespace demo
+QJsonObject testSupportMessage(int index, const QString &channel)
+{
+	MessageOptions o;
+	o.kind = QStringLiteral("highlight");
+	QJsonArray parts;
+	QJsonObject paid;
+	QString platform, name;
+	switch (((index % 6) + 6) % 6) {
+	case 0: // Super Chat de YouTube, con los colores de su nivel (naranja)
+		platform = QStringLiteral("youtube");
+		name = QString::fromUtf8("María Fernández");
+		o.amount = QStringLiteral("$20.00");
+		parts.append(textPart(QString::fromUtf8("¡Gracias por el directo! 🎉")));
+		paid = QJsonObject{{"header", "#e65100"}, {"body", "#f57c00"}, {"headerText", "#ffffff"},
+				   {"bodyText", "#ffffff"}, {"pin", 0}};
+		break;
+	case 1: // bits de Twitch
+		platform = QStringLiteral("twitch");
+		name = QStringLiteral("LunaGamer");
+		o.color = QStringLiteral("#FF7F50");
+		o.badges << QStringLiteral("subscriber");
+		o.amount = QStringLiteral("500 bits");
+		parts.append(textPart(QString::fromUtf8("para el café ☕")));
+		break;
+	case 2: // suscripción
+		platform = QStringLiteral("twitch");
+		name = QStringLiteral("pixel_pancho");
+		o.color = QStringLiteral("#1E90FF");
+		o.systemText = Text{"Event.SubMonths", {name, QStringLiteral("6")}};
+		parts.append(textPart(QString::fromUtf8("¡medio año ya!")));
+		break;
+	case 3: // Kicks de Kick
+		platform = QStringLiteral("kick");
+		name = QStringLiteral("kicker_mx");
+		o.color = QStringLiteral("#53FC18");
+		o.amount = QStringLiteral("100 KICKS");
+		o.systemText = Text{"Event.KicksGift", {name, QStringLiteral("Hype")}};
+		break;
+	case 4: // regalo de suscripciones
+		platform = QStringLiteral("twitch");
+		name = QStringLiteral("NachoVIP");
+		o.color = QStringLiteral("#DAA520");
+		o.badges << QStringLiteral("vip");
+		o.systemText = Text{"Event.GiftSubs", {name, QStringLiteral("5")}};
+		break;
+	default: // raid
+		platform = QStringLiteral("twitch");
+		name = QStringLiteral("zeta_arg");
+		o.color = QStringLiteral("#FF69B4");
+		o.systemText = Text{"Event.Raid", {name, QStringLiteral("42")}};
+		break;
+	}
+	QJsonObject message = makeMessage(platform, channel, name, parts, o);
+	if (!paid.isEmpty())
+		message.insert("paid", paid);
+	return message;
+}
+
 } // namespace chat

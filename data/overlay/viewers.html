@@ -27,6 +27,9 @@
   body.column .total { padding: .25em 0 0; border-left: 0; border-top: 2px solid #fff5; align-self: stretch; }
   .eye { width: 1.1em; height: 1.1em; }
   .nonames .name { display: none; }
+  /* Solo el total: los iconos de las plataformas en directo, juntos, y un único número. */
+  .icons { display: inline-flex; align-items: center; gap: .25em; }
+  body.onlytotal #box { gap: .5em; }
 </style>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -125,9 +128,24 @@ function render() {
   if (key === lastRender) return;
   lastRender = key;
   box.textContent = '';
-  for (const s of items)
-    box.appendChild(item(ICONS[s.platform] || '', s.key, s.viewers, s.name));
-  if (total >= 0) {
+  if (config.layout === 'total') {
+    // Un icono por plataforma (aunque haya varios canales de la misma) y la suma de todas.
+    const icons = document.createElement('span');
+    icons.className = 'icons';
+    for (const platform of [...new Set(items.map(s => s.platform))]) {
+      const pf = document.createElement('span');
+      pf.className = 'pf';
+      pf.innerHTML = ICONS[platform] || '';
+      icons.appendChild(pf);
+    }
+    const count = document.createElement('span');
+    animate(count, 'total', total);
+    box.append(icons, count);
+  } else {
+    for (const s of items)
+      box.appendChild(item(ICONS[s.platform] || '', s.key, s.viewers, s.name));
+  }
+  if (total >= 0 && config.layout !== 'total') {
     const t = item(EYE, 'total', total);
     t.classList.add('total');
     box.appendChild(t);
@@ -147,6 +165,7 @@ function applyConfig(c) {
   document.documentElement.dataset.style = config.style || 'solid';
   document.body.classList.toggle('bg', !!config.background);
   document.body.classList.toggle('column', config.layout === 'column');
+  document.body.classList.toggle('onlytotal', config.layout === 'total');
   document.body.classList.toggle('nonames', !config.names);
   render();
 }

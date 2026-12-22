@@ -67,6 +67,18 @@ QSize viewerBoxSize(const QJsonObject &config, const QList<ViewerItem> &items, i
 	const bool column = config.value("layout").toString() == "column";
 	const double padX = 2.0 * config.value("padX").toInt(17), padY = 2.0 * config.value("padY").toInt(10);
 
+	// Solo el total: un icono por plataforma, juntos, y el número.
+	if (config.value("layout").toString() == "total") {
+		QStringList platforms;
+		for (const ViewerItem &item : items)
+			if (!platforms.contains(item.platform))
+				platforms << item.platform;
+		const double n = std::max<double>(1, platforms.size());
+		const double w = padX + n * em * 1.1 + (n - 1) * em * 0.25 + em * 0.5 + big.horizontalAdvance(formatViewers(total));
+		const double border = boxBorder(config);
+		return QSize(std::min(4096, int(std::ceil(w + border))), std::min(4096, int(std::ceil(em * 1.2 + padY + border))));
+	}
+
 	QList<double> widths;
 	for (const ViewerItem &item : items)
 		widths << em * 1.45 + big.horizontalAdvance(formatViewers(item.viewers)) +

@@ -25,7 +25,7 @@ const char *const kSiteUrl = "https://starvios.com";
 // Las mismas columnas que pide la página.
 const char *const kRowColumns = "id,user_id,body,coins,kind,meta,badges,pinned_until,is_deleted,created_at,"
 				"profiles:profiles!live_chat_messages_user_id_fkey(username,display_name,is_partner,"
-				"is_verified,is_team,chat_color)";
+				"is_verified,is_team,chat_color,avatar_url)";
 
 constexpr int kRestTimeoutMs = 8000;
 constexpr int kEmoteTimeoutMs = 20000;
@@ -142,6 +142,28 @@ QString formatCoins(double coins)
 {
 	const qint64 whole = qint64(coins);
 	return QStringLiteral("%1 %2").arg(whole).arg(whole == 1 ? QStringLiteral("Starvie") : QStringLiteral("Starvies"));
+}
+
+// Las insignias de Starvios que tienen imagen en su web: el dado ganador (evento de Hytale) y la de
+// más de 10 horas viendo GTA VI (en la web es un «VI» pintado; aquí, el logo del emote de GTA VI).
+QJsonArray badgeImagesOf(const QJsonObject &row)
+{
+	QJsonArray out;
+	for (const QJsonValue value : row.value(QStringLiteral("badges")).toArray()) {
+		const QString badge = value.toString();
+		QJsonObject image;
+		if (badge == QStringLiteral("hytale"))
+			image = badgeImage(QLatin1String(kSiteUrl) +
+						   QStringLiteral("/__l5e/assets-v1/1fe7352a-7bb0-49cb-826d-a304132e9e38/dado-ganador.webp"),
+					   QStringLiteral("Dado ganador"));
+		else if (badge == QStringLiteral("gtavi_viewer"))
+			image = badgeImage(QLatin1String(kSiteUrl) +
+						   QStringLiteral("/__l5e/assets-v1/58fa43be-f1da-48d9-93ec-7df84e420139/gtavi-logo.webp"),
+					   QStringLiteral("GTA VI · +10 h"));
+		if (!image.isEmpty())
+			out.append(image);
+	}
+	return out;
 }
 
 // Insignias de la plataforma → las del modelo común. El resto (donor, hytale...) no tienen equivalente.
@@ -300,6 +322,19 @@ QString storedImageUrl(const QString &path, int width = 0)
 		return QLatin1String(kSiteUrl) + path;
 	if (validPath(path))
 		return imageUrl(path, width);
+	return {};
+}
+
+// La foto de perfil: una imagen guardada en Starvios o la de la cuenta de Google con la que entró.
+QString avatarUrl(const QString &address)
+{
+	const QString stored = storedImageUrl(address, 96);
+	if (!stored.isEmpty())
+		return stored;
+	const QUrl url(address, QUrl::StrictMode);
+	if (url.isValid() && url.scheme() == QStringLiteral("https") && url.userInfo().isEmpty() && url.port() == -1 &&
+	    url.host().endsWith(QStringLiteral(".googleusercontent.com")))
+		return address;
 	return {};
 }
 
@@ -470,6 +505,42 @@ QJsonObject toDeletion(const QJsonObject &payload)
 	return {};
 }
 
+QJsonObject interactiveEvent(const QJsonObject &state, qint64 nowMs)
+{
+	const auto numbers = [](const QJsonValue &value) {
+		QList<double> out;
+		for (const QJsonValue v : value.toArray())
+			out << v.toVariant().toDouble();
+		return out;
+	};
+	const auto build = [](const QString &id, const QString &title, const QString &kind, const QJsonArray &labels,
+			      const QList<double> &counts, bool closed) {
+		double total = 0;
+		for (double c : counts)
+			total += c;
+		QList<QPair<QString, double>> options;
+		for (qsizetype i = 0; i < labels.size(); ++i)
+			options.append({jsonText(labels[i]), total > 0 ? 100.0 * counts.value(i) / total : 0.0});
+		return pollEvent(QStringLiteral("starvios"), id, title, kind, options, QString(), closed);
+	};
+	const QJsonObject poll = state.value(QStringLiteral("poll")).toObject();
+	if (!poll.isEmpty()) {
+		const QDateTime ends = QDateTime::fromString(jsonText(poll.value(QStringLiteral("ends_at"))), Qt::ISODateWithMs);
+		const bool closed = jsonText(poll.value(QStringLiteral("status"))) != QStringLiteral("active") ||
+				    (ends.isValid() && ends.toMSecsSinceEpoch() <= nowMs);
+		return build(jsonText(poll.value(QStringLiteral("id"))), jsonText(poll.value(QStringLiteral("title"))),
+			     QStringLiteral("poll"), poll.value(QStringLiteral("options")).toArray(),
+			     numbers(poll.value(QStringLiteral("counts"))), closed);
+	}
+	const QJsonObject prediction = state.value(QStringLiteral("prediction")).toObject();
+	const QString status = jsonText(prediction.value(QStringLiteral("status")));
+	if (!prediction.isEmpty() && status != QStringLiteral("canceled"))
+		return build(jsonText(prediction.value(QStringLiteral("id"))), jsonText(prediction.value(QStringLiteral("title"))),
+			     QStringLiteral("prediction"), prediction.value(QStringLiteral("outcomes")).toArray(),
+			     numbers(prediction.value(QStringLiteral("points"))), status != QStringLiteral("active"));
+	return removeEvent(QStringLiteral("poll"), QStringLiteral("starvios"));
+}
+
 QJsonObject toMessage(const QJsonObject &row, const QString &channel, const QString &ownerId, const EmoteMap &emotes,
 		      bool recovered)
 {
@@ -497,6 +568,12 @@ QJsonObject toMessage(const QJsonObject &row, const QString &channel, const QStr
 	o.id = id;
 	o.recovered = recovered;
 	o.badges = mapBadges(row, profile, ownerId);
+	o.badgeImages = badgeImagesOf(row);
+	o.avatar = avatarUrl(jsonText(profile.value(QStringLiteral("avatar_url"))));
+	const QJsonObject reply = meta.value(QStringLiteral("reply")).toObject();
+	o.replyAuthor = jsonText(reply.value(QStringLiteral("name"))).trimmed();
+	if (!o.replyAuthor.isEmpty())
+		o.replyText = jsonText(reply.value(QStringLiteral("body")));
 	static const QRegularExpression validColor(QStringLiteral("^#[0-9a-fA-F]{6}$"));
 	const QString color = jsonText(profile.value(QStringLiteral("chat_color")));
 	if (validColor.match(color).hasMatch())
@@ -707,6 +784,8 @@ protected:
 			} else if (frame.type == Frame::Type::Broadcast) {
 				if (frame.event == QStringLiteral("msg"))
 					onBroadcast(frame.payload, background);
+				else if (frame.event == QStringLiteral("ping") && frame.topic == topic)
+					background.enqueue([this, streamId] { fetchInteractive(streamId); });
 				else if (frame.topic == topic)
 					logUnknownEvent(frame.event);
 			} else if (frame.type == Frame::Type::Control) {
@@ -726,6 +805,7 @@ protected:
 					background.joined();
 					report_("connected", Text());
 					recoverGap(background, streamId);
+					background.enqueue([this, streamId] { fetchInteractive(streamId); });
 				} else if (frame.event == QStringLiteral("postgres_changes")) {
 					const QJsonObject payload = broadcastFromChange(frame.payload);
 					if (!payload.isEmpty())
@@ -863,6 +943,7 @@ private:
 		// Un directo nuevo tiene otro id: se cierra este socket y la sesión siguiente entra en el nuevo.
 		void checkStream()
 		{
+			owner_->fetchInteractive(streamId_);
 			QString streamId, ownerId, error;
 			const LiveResult live = fetchDiscovery(owner_->source_.channel, streamId, ownerId, error);
 			if (live.live == 0 || (live.live == 1 && streamId != streamId_)) {
@@ -884,6 +965,25 @@ private:
 		std::thread heartbeat_; // los hilos los últimos: arrancan cuando lo demás ya existe
 		std::thread fetcher_;
 	};
+
+	// La encuesta o predicción del directo (la página la pide igual: al entrar, con cada aviso
+	// "ping" y cada poco). Solo se publica si cambió.
+	void fetchInteractive(const QString &streamId)
+	{
+		const QByteArray body = QJsonDocument(QJsonObject{{"_stream", streamId}}).toJson(QJsonDocument::Compact);
+		const net::Response res = rest(QStringLiteral("/rest/v1/rpc/chat_interactive_state"), &body);
+		if (!res.ok() || stopped())
+			return;
+		const QJsonObject event = interactiveEvent(QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object(),
+							   QDateTime::currentMSecsSinceEpoch());
+		{
+			std::lock_guard<std::mutex> lock(stateMutex_);
+			if (event == lastInteractive_)
+				return;
+			lastInteractive_ = event;
+		}
+		post_(event);
+	}
 
 	void enterStream(const QString &streamId, const QString &ownerId)
 	{
@@ -1116,6 +1216,7 @@ private:
 
 	const Timing timing_;
 	std::mutex stateMutex_;
+	QJsonObject lastInteractive_; // la última encuesta o predicción publicada
 	QString streamId_;
 	QString ownerId_;
 	QString lastCreatedAt_;

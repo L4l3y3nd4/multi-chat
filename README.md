@@ -38,11 +38,16 @@ A native OBS Studio 33+ plugin: no Python, no accounts, no API keys, no browser 
 | ✨ **Presets and typography** | One click changes the look: Clean, Neon, Bubbles, Minimal single line, High contrast and Vertical 1080×1920. Font, weight, text and name color, outline, shadow and line height, plus custom CSS for advanced users. See [How the sources look](#-how-the-sources-look). |
 | 🕒 **Date and time in the chat** | The "Multichat" source can show the date and time (with or without seconds, 24 h or 12 h, optional bar): at the end of the ticker when horizontal, or above or below the messages when vertical. To put them anywhere else on the scene, apart from the chat, there's the **Multichat (date and time)** source. |
 | 🎨 **Background styles** | A background per message and one behind the whole chat, with color, opacity, rounding and border. Styles: Solid, Glass, Pill, macOS window, Minimal, Line, Synthwave, GTA 6 (Vice City), Neon city, Cyberpunk, Retro and Glitch. Also in the viewers box and the date and time. |
-| 👁 **"Multichat (viewers)" source** | A separate box with the logo and viewers of each live channel, plus the total. In a row or a column, with or without the channel name. |
+| 👁 **"Multichat (viewers)" source** | A separate box with the logo and viewers of each live channel, plus the total. In a row or a column, with or without the channel name. With the **Only the total** layout it shows just the icons of the live platforms and the sum of all viewers. |
 | 💰 **YouTube Super Chats** | Super Chats and Super Stickers look like on YouTube: a card in the color of its amount (from blue to red), sticker included, and pinned above the chat for a time that depends on the amount. In the dock, the amount uses that same color. It can be turned off in *More options*. |
 | ⭐ **Featured message** | Click a message in the dock and it shows large on screen with the **"Multichat (featured)"** source: platform logo, name in its color, badges, emotes and donation amount. It animates in and out and hides by itself after a while. Click it again or press Esc to remove it, also with hotkeys. |
 | 🔊 **Voice** | Reads the chat aloud in every scene, with a checkbox in the **Voice** tab of **Tools → Multichat…**. It shows in the Audio Mixer as "Multichat (voice)", reaches the stream and you hear it too. It can also play a sound per message (or sound and reading) so you notice without looking at the screen. |
 | 🌐 **English and Spanish** | Everything follows the OBS language: menus, connection errors, on-screen sample messages and the notices Multichat builds (TikTok gifts; Starvios raids, redemptions, subscriptions and gifts). Twitch and YouTube notices arrive already written by the platform. |
+| 😀 **7TV, BetterTTV and FrankerFaceZ emotes** | Those extensions' emotes show as pictures on Twitch (and 7TV's on Kick), both the global ones and each channel's. It can be turned off in **Tools → Multichat…**. |
+| 🏅 **Real badges** | Each platform's badges with their picture: subscription with its months, moderator, VIP, Prime, bits and events on Twitch; subscriber, level and events on Kick; member on YouTube. Those the platform does not publish show as text. In the source's **Logos and badges** group you choose pictures or text, and all of them or only role and subscription. |
+| ↪ **Replies and first message** | Above each reply you see who it answers and what they said (Twitch, Kick and Starvios). On Twitch, each person's first message is highlighted. |
+| 📊 **Polls, predictions and pinned message** | Above the chat (vertical) and in the dock: YouTube and Starvios polls with live percentages, Kick and Starvios predictions, and the YouTube and Kick pinned message. |
+| 🎁 **Kick events** | Reward redemptions with their color, Kicks, subscriptions, gifts and hosts show highlighted. |
 | 🛡️ **Moderation** | If a moderator deletes a message, or bans or times out someone, their messages disappear from the dock, the on-screen chat and the featured message. See [Moderation and filters](#-moderation-and-filters). |
 | 🚫 **Filters** | Hide bots (Nightbot, StreamElements, Streamlabs… are included), commands starting with `!` and blocked words, from the **Filters** tab of **Tools → Multichat…**. |
 | 🪟 **Floating window** | The chat (or any Multichat source) in a separate transparent window, always on top, to see it while you play on a single monitor. See [Floating window](#-floating-window-single-monitor). |
@@ -332,6 +337,7 @@ Run the `xattr -cr …` command from the install steps. The plugin isn't signed 
 - No accounts, no logins, no telemetry. Everything runs inside OBS on your computer; there's no server of ours.
 - To read the chats and viewer counts, the plugin talks directly and anonymously to each platform you add: Twitch (IRC and its public GraphQL), YouTube, Kick, TikTok and Starvios (its public Supabase endpoint). Emotes and profile pictures are loaded from the platforms' own image servers.
 - **TikTok only:** the room ID of the TikTok channel you add is sent to [Euler Stream](https://www.eulerstream.com) to sign the connection.
+- **Third-party emotes:** when a Twitch or Kick chat connects, the plugin asks 7TV, BetterTTV and FrankerFaceZ for the channel's emote list (they receive the channel's public ID). It can be turned off in **Tools → Multichat…**.
 - **Updates:** the plugin asks the GitHub API for this repository's latest release when OBS opens and, only if you accept, downloads it from GitHub.
 - The channels you add and your settings are saved in the OBS configuration folder on your computer.
 
@@ -396,11 +402,9 @@ Why native networking and not QtNetwork? OBS 33 doesn't ship Qt's TLS plugins, s
 
 ## 🔏 Code signing
 
-Windows warns about, and Smart App Control may block, programs that are not digitally signed. AC Multichat has applied to [SignPath Foundation](https://signpath.org), which signs open source projects for free, so that the Windows builds are signed. Until that is approved, the Windows files are **not signed yet**: if Smart App Control blocks the plugin, see the [FAQ](#-faq).
+Windows warns about, and Smart App Control may block, programs that are not digitally signed. The Windows files are **not signed yet**: we are working on getting a code signing certificate. If Smart App Control blocks the plugin meanwhile, see the [FAQ](#-faq).
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-The signing rules (who can sign, what gets signed and what the plugin sends over the network) are in [CODE_SIGNING.md](CODE_SIGNING.md).
+What gets signed, who can sign and what the plugin sends over the network are in [CODE_SIGNING.md](CODE_SIGNING.md).
 
 ## ☕ Support
 

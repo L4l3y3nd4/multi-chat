@@ -10,6 +10,35 @@
 
 namespace overlay_source {
 
+// Insignias: las imágenes de cada plataforma o las pastillas de texto, y cuáles.
+void addBadgeOptions(obs_properties_t *group)
+{
+	obs_property_t *style = obs_properties_add_list(group, "badge_style", obs_module_text("Source.BadgeStyle"),
+							OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(style, obs_module_text("Source.BadgeStyle.Image"), "image");
+	obs_property_list_add_string(style, obs_module_text("Source.BadgeStyle.Text"), "text");
+	obs_property_set_long_description(style, obs_module_text("Source.BadgeStyle.Help"));
+	obs_property_t *set = obs_properties_add_list(group, "badge_set", obs_module_text("Source.BadgeSet"),
+						      OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(set, obs_module_text("Source.BadgeSet.All"), "all");
+	obs_property_list_add_string(set, obs_module_text("Source.BadgeSet.Roles"), "roles");
+	obs_property_set_long_description(set, obs_module_text("Source.BadgeSet.Help"));
+}
+
+// Los tipos de insignia solo se ven con las insignias activadas.
+void showBadgeOptions(obs_properties_t *props, obs_data_t *settings)
+{
+	const bool on = obs_data_get_bool(settings, "badges");
+	for (const char *key : {"badge_style", "badge_set"})
+		if (obs_property_t *p = obs_properties_get(props, key))
+			obs_property_set_visible(p, on);
+	// Lo mismo con cómo se acomoda la foto.
+	const bool avatars = obs_data_get_bool(settings, "avatars");
+	for (const char *key : {"avatar_pos", "avatar_size", "avatar_shape"})
+		if (obs_property_t *p = obs_properties_get(props, key))
+			obs_property_set_visible(p, avatars);
+}
+
 void addBoxStyle(obs_properties_t *props, const std::string &prefix)
 {
 	// Textos "Style.*" para el fondo de los mensajes o del recuadro, "Panel.*" para el general.
@@ -44,7 +73,7 @@ void addStyleList(obs_properties_t *props)
 	obs_property_t *style = obs_properties_add_list(props, "style", obs_module_text("Style"),
 							OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	for (const char *id : {"solid", "glass", "pill", "macos", "minimal", "line", "synthwave", "vice", "neoncity", "cyber",
-			       "retro", "glitch"})
+			       "retro", "glitch", "tag"})
 		obs_property_list_add_string(style, obs_module_text(("Style." + std::string(id)).c_str()), id);
 	obs_property_set_long_description(style, obs_module_text("Style.Help"));
 }
@@ -54,7 +83,8 @@ void addStyleList(obs_properties_t *props)
 void showBoxStyle(obs_properties_t *props, obs_data_t *settings, const std::string &prefix, bool visible)
 {
 	const std::string style = obs_data_get_string(settings, "style");
-	const bool tinted = style == "solid" || style == "glass" || style == "pill" || style == "macos";
+	const bool tinted = style == "solid" || style == "glass" || style == "pill" || style == "macos" ||
+			    style == "tag";
 	const bool rounded = style != "pill" && style != "cyber";
 	const std::string color = prefix.empty() ? "bg_color" : prefix + "color";
 	auto show = [&](const std::string &key, bool on) {
@@ -153,6 +183,14 @@ bool box_changed(obs_properties_t *props, obs_property_t *, obs_data_t *settings
 	obs_property_set_visible(obs_properties_get(props, "style"), obs_data_get_bool(settings, "background"));
 	showTextStyle(props, settings);
 	showAdvancedGroups(props, settings);
+	showBadgeOptions(props, settings);
+	// Espectadores en "solo el total": no hay números por canal ni nombres que elegir.
+	if (obs_property_t *names = obs_properties_get(props, "names")) {
+		const bool onlyTotal = strcmp(obs_data_get_string(settings, "layout"), "total") == 0;
+		obs_property_set_visible(names, !onlyTotal);
+		if (obs_property_t *total = obs_properties_get(props, "total"))
+			obs_property_set_visible(total, !onlyTotal);
+	}
 	floating::showProperties(props, settings);
 	return true;
 }
@@ -195,6 +233,7 @@ bool ov_layout_changed(obs_properties_t *props, obs_property_t *, obs_data_t *se
 		obs_property_set_visible(obs_properties_get(props, key), obs_data_get_bool(settings, "background"));
 	showTextStyle(props, settings);
 	showAdvancedGroups(props, settings);
+	showBadgeOptions(props, settings);
 	floating::showProperties(props, settings);
 	return true;
 }
@@ -320,6 +359,29 @@ obs_properties_t *addGroup(obs_properties_t *props, const char *name, const char
 	return group;
 }
 
+// "Logos e insignias", a la vista (no dentro de "Más opciones"): es de lo que más se busca.
+void addBadgeGroup(obs_properties_t *props)
+{
+	obs_properties_t *group = addGroup(props, "group_badges", "Group.Badges");
+	obs_properties_add_bool(group, "icons", obs_module_text("Source.Icons"));
+	obs_properties_add_bool(group, "badges", obs_module_text("Source.Badges"));
+	addBadgeOptions(group);
+	obs_property_t *avatars = obs_properties_add_bool(group, "avatars", obs_module_text("Source.Avatars"));
+	obs_property_set_long_description(avatars, obs_module_text("Source.Avatars.Help"));
+	// Cómo se acomoda la foto: dónde va, su tamaño y su forma.
+	auto list = [&](const char *key, const char *text, const char *prefix, std::initializer_list<const char *> ids) {
+		obs_property_t *p = obs_properties_add_list(group, key, obs_module_text(text), OBS_COMBO_TYPE_LIST,
+							    OBS_COMBO_FORMAT_STRING);
+		for (const char *id : ids)
+			obs_property_list_add_string(p, obs_module_text((std::string(prefix) + id).c_str()), id);
+		return p;
+	};
+	obs_property_t *pos = list("avatar_pos", "Source.AvatarPos", "Source.AvatarPos.", {"left", "right", "top"});
+	obs_property_set_long_description(pos, obs_module_text("Source.AvatarPos.Help"));
+	list("avatar_size", "Source.AvatarSize", "Source.AvatarSize.", {"small", "medium", "large", "xlarge"});
+	list("avatar_shape", "Source.AvatarShape", "Source.AvatarShape.", {"circle", "rounded", "square"});
+}
+
 // The switch that reveals the "More options" group; it sits right before that group.
 void addAdvancedSwitch(obs_properties_t *props)
 {
@@ -360,6 +422,7 @@ obs_properties_t *ov_properties(void *)
 		obs_properties_add_int_slider(textGroup, "font_size", obs_module_text("Source.FontSize"), 10, 72, 1);
 	obs_property_int_set_suffix(size, " px");
 	addTextStyle(textGroup, Kind::Chat);
+	addBadgeGroup(props);
 
 	obs_properties_t *design = addGroup(props, "group_layout", "Group.Layout");
 	obs_property_t *layout = obs_properties_add_list(design, "layout", obs_module_text("Source.Layout"),
@@ -406,8 +469,12 @@ obs_properties_t *ov_properties(void *)
 	addAdvancedSwitch(props);
 	obs_properties_t *advanced = addGroup(props, "group_advanced", "Group.Advanced");
 	addPlatforms(advanced);
-	obs_properties_add_bool(advanced, "icons", obs_module_text("Source.Icons"));
-	obs_properties_add_bool(advanced, "badges", obs_module_text("Source.Badges"));
+	obs_property_t *replies = obs_properties_add_bool(advanced, "replies", obs_module_text("Source.Replies"));
+	obs_property_set_long_description(replies, obs_module_text("Source.Replies.Help"));
+	obs_property_t *firstMsg = obs_properties_add_bool(advanced, "first_msg", obs_module_text("Source.FirstMsg"));
+	obs_property_set_long_description(firstMsg, obs_module_text("Source.FirstMsg.Help"));
+	obs_property_t *extras = obs_properties_add_bool(advanced, "chat_extras", obs_module_text("Source.ChatExtras"));
+	obs_property_set_long_description(extras, obs_module_text("Source.ChatExtras.Help"));
 	obs_property_t *paidColors =
 		obs_properties_add_bool(advanced, "paid_colors", obs_module_text("Source.PaidColors"));
 	obs_property_set_long_description(paidColors, obs_module_text("Source.PaidColors.Help"));
@@ -460,6 +527,8 @@ obs_properties_t *vw_properties(void *)
 							 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(layout, obs_module_text("Viewers.Layout.Row"), "row");
 	obs_property_list_add_string(layout, obs_module_text("Viewers.Layout.Column"), "column");
+	obs_property_list_add_string(layout, obs_module_text("Viewers.Layout.Total"), "total");
+	obs_property_set_long_description(layout, obs_module_text("Viewers.Layout.Help"));
 	obs_properties_add_bool(design, "total", obs_module_text("Viewers.Total"));
 	obs_properties_add_bool(design, "names", obs_module_text("Viewers.Names"));
 
@@ -510,6 +579,7 @@ obs_properties_t *fe_properties(void *)
 {
 	obs_properties_t *props = obs_properties_create();
 	addStyleGroup(props, Kind::Featured, 120);
+	addBadgeGroup(props);
 
 	obs_properties_t *design = addGroup(props, "group_layout", "Group.Layout");
 	obs_property_t *valign = obs_properties_add_list(design, "valign", obs_module_text("Featured.VAlign"),
@@ -527,8 +597,6 @@ obs_properties_t *fe_properties(void *)
 	floating::addProperties(props);
 	addAdvancedSwitch(props);
 	obs_properties_t *advanced = addGroup(props, "group_advanced", "Group.Advanced");
-	obs_properties_add_bool(advanced, "icons", obs_module_text("Source.Icons"));
-	obs_properties_add_bool(advanced, "badges", obs_module_text("Source.Badges"));
 	obs_property_t *anim = obs_properties_add_list(advanced, "animation", obs_module_text("Featured.Animation"),
 						       OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	for (const char *id : {"slide", "fade", "zoom", "none"})

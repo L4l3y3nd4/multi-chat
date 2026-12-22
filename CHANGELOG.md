@@ -3,6 +3,146 @@
 Each `## <version>` section becomes the description of that release, and the plugin's updater shows
 its items before installing (the Spanish ones when OBS is in Spanish, the English ones otherwise).
 
+## 2.6.0.1
+
+### Español
+
+- **Twitch, chat y moderación desde el panel:** caja para escribir en el chat (y comandos /ban, /timeout, /unban) y, con clic derecho en un mensaje de Twitch, Moderar: responder, borrar el mensaje, silenciar 1 min, 10 min, 1 h o 1 día, banear (con confirmación) y desbanear. El token necesita user:write:chat, moderator:manage:banned_users y moderator:manage:chat_messages.
+- Incluye las novedades de la versión 2.6.0 del plugin original.
+
+### English
+
+- **Twitch chat and moderation from the dock:** a box to write in the chat (and /ban, /timeout, /unban commands) and, right-clicking a Twitch message, Moderate: reply, delete the message, time out for 1 min, 10 min, 1 h or 1 day, ban (with confirmation) and unban. The token needs user:write:chat, moderator:manage:banned_users and moderator:manage:chat_messages.
+- Includes what is new in version 2.6.0 of the original plugin.
+
+## 2.6.0
+
+### Español
+
+- **Nuevo:** foto de perfil de quien escribe, en la fuente de chat, en el chat destacado y en el dock. Se activa con la casilla «Foto de perfil de quien escribe» (en «Logos e insignias» de cada fuente, y en el engranaje del dock). Funciona con Twitch, Kick, YouTube, TikTok y Starvios.
+- **Nuevo:** puedes acomodar la foto en cada fuente: a la izquierda, a la derecha o arriba del mensaje; en cuatro tamaños; y en círculo, cuadrada redondeada o cuadrada.
+- **Nuevo:** estilo «Etiqueta» para el chat y el destacado: la foto grande, el nombre en una etiqueta clara y el mensaje en una barra del color que elijas.
+
+### English
+
+- **New:** profile picture of who writes, in the chat source, the featured chat and the dock. Turn it on with the "Profile picture of who writes" checkbox (under "Logos and badges" in each source, and in the dock's gear menu). Works with Twitch, Kick, YouTube, TikTok and Starvios.
+- **New:** you can arrange the picture in each source: left, right or above the message; four sizes; circle, rounded square or square.
+- **New:** "Name tag" style for the chat and the featured chat: a large picture, the name in a light tag and the message in a bar of the color you choose.
+
+## 2.5.9
+
+### Español
+
+- **Mejora:** cuando una suscripción o donación trae comentario, la voz lee solo el comentario («Ana dice: …») y ya no el aviso de la plataforma («subscribed with Prime. They've subscribed for 3 months…»). El aviso se sigue leyendo cuando viene sin comentario.
+
+### English
+
+- **Improved:** when a subscription or donation comes with a comment, the voice reads only the comment ("Ana says: …") and no longer the platform notice ("subscribed with Prime. They've subscribed for 3 months…"). The notice is still read when it comes without a comment.
+
+## 2.5.8
+
+### Español
+
+- **Mejora:** en el dock, los GIF del chat de Twitch ahora se ven grandes y animados, en vez de una miniatura quieta.
+
+### English
+
+- **Improved:** in the dock, Twitch chat GIFs now show large and animated, instead of a small still image.
+
+## 2.5.7
+
+### Español
+
+- **Nuevo:** los GIF de GIPHY que Twitch deja mandar en el chat (suscriptores de nivel 2 o más) ahora se ven como imagen en la fuente y en el chat destacado, en vez del texto «[… GIF by …]».
+
+### English
+
+- **New:** the GIPHY GIFs that Twitch lets viewers send in chat (tier 2 subscribers and above) now show as an image in the source and in the featured chat, instead of the "[… GIF by …]" text.
+
+## 2.5.6
+
+### Español
+
+- **Error corregido:** con «Solo leer mensajes del chat destacado» y «Leer solo donaciones y suscripciones» activas a la vez, la voz no leía las donaciones. Ahora las dos se suman: lee los mensajes que destacas y también las donaciones y suscripciones.
+- **Error corregido:** en Ajustes → Voz, las casillas «Leer Twitch», «Leer YouTube»… se veían recortadas.
+
+### English
+
+- **Bug fixed:** with "Only read featured chat messages" and "Read only donations and subscriptions" both on, the voice did not read donations. Now the two add up: it reads the messages you feature and also donations and subscriptions.
+- **Bug fixed:** in Settings → Voice, the "Read Twitch", "Read YouTube"… checkboxes looked cut off.
+
+## 2.5.5
+
+### Español
+
+- **Error corregido:** «Buscar actualizaciones» fallaba a veces con un error 403 de GitHub. Ahora, si GitHub rechaza la consulta, el plugin averigua la última versión por otra vía.
+
+### English
+
+- **Bug fixed:** "Check for updates" sometimes failed with a 403 error from GitHub. Now, if GitHub rejects the request, the plugin finds the latest version another way.
+
+## 2.5.4
+
+### Español
+
+- **Nuevo:** botón «Enviar donación de prueba» en la rueda del dock y en la pestaña Voz. Muestra, y lee si la voz está activada, una donación, suscripción, regalo o raid de ejemplo, uno distinto cada vez.
+- Los mensajes de prueba ahora incluyen también Super Chats con sus colores, Kicks, regalos de suscripciones y raids.
+
+### English
+
+- **New:** "Send a test donation" button in the dock's gear menu and in the Voice tab. It shows, and reads if the voice is on, a sample donation, subscription, gift or raid, a different one each time.
+- Test messages now also include Super Chats with their colors, Kicks, gifted subs and raids.
+
+## 2.5.3
+
+### Español
+
+- **Nuevo:** casilla «Leer solo donaciones y suscripciones» en la pestaña Voz. La voz ignora el chat normal y lee solo Super Chats, bits, Kicks, donaciones, suscripciones, membresías, regalos de suscripciones y raids.
+
+### English
+
+- **New:** "Read only donations and subscriptions" checkbox in the Voice tab. The voice ignores the normal chat and reads only Super Chats, bits, Kicks, donations, subscriptions, memberships, gifted subs and raids.
+
+## 2.5.2
+
+### Español
+
+- **Nuevo:** casilla «Solo leer mensajes del chat destacado» en la pestaña Voz. Con ella la voz no lee todo el chat: solo el mensaje que destacas desde el dock.
+
+### English
+
+- **New:** "Only read featured chat messages" checkbox in the Voice tab. With it the voice does not read the whole chat: only the message you feature from the dock.
+
+## 2.5.1
+
+### Español
+
+- **Nuevo:** la fuente de espectadores tiene la disposición «Solo el total»: muestra los iconos de las plataformas en directo y un único número con la suma de todos los espectadores.
+
+### English
+
+- **New:** the viewers source has the "Only the total" layout: it shows the icons of the live platforms and a single number with the sum of all viewers.
+
+## 2.5.0
+
+### Español
+
+- **Nuevo:** emotes de 7TV, BetterTTV y FrankerFaceZ como imagen en Twitch (y los de 7TV en Kick).
+- **Nuevo:** insignias reales de cada plataforma (suscripción con sus meses, moderador, VIP, eventos, nivel de Kick…), ahora en el grupo «Logos e insignias» de la fuente.
+- **Nuevo:** se ve a quién responde cada mensaje (Twitch, Kick y Starvios) y se resalta el primer mensaje de cada persona en Twitch.
+- **Nuevo:** encuestas, predicciones y mensaje fijado arriba del chat (YouTube, Kick y Starvios).
+- **Nuevo en Kick:** canjes de recompensas, Kicks, suscripciones, regalos y hosts.
+- Todo se puede apagar en las propiedades de la fuente o en Herramientas → Multichat.
+
+### English
+
+- **New:** 7TV, BetterTTV and FrankerFaceZ emotes as pictures on Twitch (and 7TV's on Kick).
+- **New:** each platform's real badges (subscription with its months, moderator, VIP, events, Kick level…), now in the source's "Logos and badges" group.
+- **New:** shows who each message replies to (Twitch, Kick and Starvios) and highlights each person's first message on Twitch.
+- **New:** polls, predictions and the pinned message above the chat (YouTube, Kick and Starvios).
+- **New on Kick:** reward redemptions, Kicks, subscriptions, gifts and hosts.
+- Everything can be turned off in the source's properties or in Tools → Multichat.
+
 ## 2.4.4.3
 
 ### Español
@@ -38,7 +178,6 @@ its items before installing (the Spanish ones when OBS is in Spanish, the Englis
 - **TikTok:** announces and reads aloud new followers, subscriptions and treasure chests, besides every gift.
 - **Twitch:** bits, subs, resubs, gifted subs (one line per batch) and raids with a translated line that is read aloud.
 - **Twitch, with a token (Settings → Channels):** followers and every channel points redemption, with the reward name.
-
 ## 2.4.4
 
 ### Español

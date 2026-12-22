@@ -52,6 +52,44 @@ const char *fixture(int index)
 			{"removeChatItemAction":{"targetItemId":"yt-msg-1"}},
 			{"removeChatItemByAuthorAction":{"externalChannelId":"UCabc"}},
 			{"addChatItemAction":{"item":{}}}])js",
+		// 20: new chat data (made-up, shaped like the real one).
+		R"js({"id":"m1","content":"si [emote:1:wow]","type":"reply",
+			"sender":{"id":7,"username":"Pablo","identity":{"color":"#53fc18",
+				"badges":[{"type":"subscriber","text":"Subscriber","count":8},{"type":"og","text":"OG"}],
+				"badges_v2":[{"name":"level","badge_type":"global","image_url":"https://ext.cdn.kick.com/lvl.png","metadata":{"level":24}},
+					{"name":"GOAT","badge_type":"global","image_url":"https://ext.cdn.kick.com/goat.png"}]}},
+			"metadata":{"original_sender":{"username":"Ana"},"original_message":{"content":"hola [emote:2:hey]"}}})js",
+		// 21: new chat data (made-up, shaped like the real one).
+		R"js({"gift_transaction_id":"g1","sender":{"id":5,"username":"Beto","username_color":"#00F1FF"},
+				"gift":{"name":"Hype","amount":10}})js",
+		// 22: new chat data (made-up, shaped like the real one).
+		R"js({"prediction":{"id":"p1","title":"¿Gana?",
+			"state":"ACTIVE","outcomes":[{"title":"Sí","total_vote_amount":300},{"title":"No","total_vote_amount":100}]}})js",
+		// 23: new chat data (made-up, shaped like the real one).
+		R"js({"addChatItemAction":{"item":{"liveChatTextMessageRenderer":{
+			"id":"y1","authorName":{"simpleText":"Marta"},"message":{"runs":[{"text":"hola"}]},
+			"authorBadges":[{"liveChatAuthorBadgeRenderer":{"tooltip":"Miembro (6 meses)",
+				"customThumbnail":{"thumbnails":[{"url":"https://yt3.ggpht.com/a=s16"},{"url":"https://yt3.ggpht.com/a=s32"}]}}},
+				{"liveChatAuthorBadgeRenderer":{"icon":{"iconType":"MODERATOR"},"tooltip":"Moderador"}}]}}}})js",
+		// 24: new chat data (made-up, shaped like the real one).
+		R"js({"updateLiveChatPollAction":{"pollToUpdate":{
+			"pollRenderer":{"liveChatPollId":"p1","choices":[{"text":{"runs":[{"text":"MISIONES"}]},"voteRatio":0.39},
+				{"text":{"runs":[{"text":"ROBOS"}]},"votePercentage":{"simpleText":"61%"}}],
+			"header":{"pollHeaderRenderer":{"pollQuestion":{"runs":[{"text":"¿Qué vemos?"}]},
+				"metadataText":{"runs":[{"text":"@Canal"},{"text":" • "},{"text":"hace 3 h"},{"text":" • "},{"text":"1149 votos"}]}}}}}}})js",
+		// 25: new chat data (made-up, shaped like the real one).
+		R"js({"id":"s1","user_id":"u","body":"sí","kind":"chat",
+			"badges":["hytale","gtavi_viewer","moderator"],"meta":{"reply":{"id":"x","name":"Ana","body":"¿vamos?"}},
+			"profiles":{"username":"sofi","display_name":"Sofi"}})js",
+		// 26: new chat data (made-up, shaped like the real one).
+		R"js({"poll":{"id":"p","title":"¿Qué juego?","status":"active","ends_at":"2026-11-30T12:05:00Z",
+				"options":["GTA","Hytale"],"counts":[3,1]},"prediction":null})js",
+		// 27: new chat data (made-up, shaped like the real one).
+		R"js({"poll":{"id":"p","title":"x","status":"active","ends_at":"2026-11-30T11:00:00Z",
+				"options":["a"],"counts":[0]}})js",
+		// 28: new chat data (made-up, shaped like the real one).
+		R"js({"poll":null,"prediction":{"id":"q","title":"¿Gana?","status":"locked",
+				"outcomes":["Sí","No"],"points":[100,300]}})js",
 	};
 	return fixtures[index];
 }

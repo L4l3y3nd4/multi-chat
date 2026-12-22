@@ -330,6 +330,8 @@ std::vector<Setting> defaultSettings(SourceKind kind)
 			I("ticker_width", 0),    I("spacing", 5),            I("hspacing", 48),
 			I("pad_y", 6),           I("pad_x", 10),             I("msg_pad_y", 5),
 			I("msg_pad_x", 11),      B("paid_colors", true),     B("paid_pin", true),
+			S("badge_style", "image"), S("badge_set", "all"),    B("replies", true),
+			B("first_msg", true),    B("chat_extras", true),
 			B("preview", true), // preview: legacy, see adoptLegacyPreview
 			S("clock_position", "top")}; // vertical list only; the ticker keeps it at its end
 		addPlatforms(list);
@@ -357,6 +359,7 @@ std::vector<Setting> defaultSettings(SourceKind kind)
 			S("animation", "slide"),  B("auto_hide", true),    I("hide_base", 8),
 			I("hide_per_char", 60),   I("hide_max", 30),       S("valign", "bottom"),
 			S("halign", "center"),    B("icons", true),        B("badges", true),
+			S("badge_style", "image"), S("badge_set", "all"),
 			I("pad_y", 16),           I("pad_x", 22),          B("background", true),
 			S("style", "solid"),      B("preview", true)};
 		addBox(list, "", 75, 16);

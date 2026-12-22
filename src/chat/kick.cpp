@@ -2,10 +2,13 @@
 
 #include "platforms.hpp"
 #include "message.hpp"
+#include "emotes.hpp"
 
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QUuid>
+
+#include <algorithm>
 
 namespace chat {
 namespace kick {
@@ -110,14 +113,49 @@ QJsonArray splitContent(const QString &content)
 	return parts;
 }
 
-QJsonObject toMessage(const QJsonObject &data, const QString &channel)
+SubscriberBadges parseSubscriberBadges(const QJsonArray &badges)
+{
+	SubscriberBadges out;
+	for (const QJsonValue v : badges) {
+		const QJsonObject b = v.toObject();
+		const QString url = b.value("badge_image").toObject().value("src").toString();
+		if (url.startsWith(QLatin1String("https://")))
+			out.append({b.value("months").toInt(), url});
+	}
+	std::sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+	return out;
+}
+
+// El slug de quien escribe, para buscar su foto de perfil: el del evento o el que Kick arma con
+// el nombre (minúsculas y "_" como "-").
+QString slugOf(const QJsonObject &sender)
+{
+	const QString slug = sender.value("slug").toString();
+	return slug.isEmpty() ? sender.value("username").toString().toLower().replace('_', '-') : slug;
+}
+
+QJsonObject toMessage(const QJsonObject &data, const QString &channel, const SubscriberBadges &subscriberBadges)
 {
 	const QJsonObject sender = data.value("sender").toObject();
 	const QJsonObject identity = sender.value("identity").toObject();
 	MessageOptions o;
 	o.color = identity.value("color").toString();
 	for (const QJsonValue b : identity.value("badges").toArray()) {
-		const QString type = b.toObject().value("type").toString();
+		const QJsonObject badge = b.toObject();
+		const QString type = badge.value("type").toString();
+		// La insignia de suscriptor del canal según los meses (la más alta alcanzada).
+		if (type == "subscriber" && !subscriberBadges.isEmpty()) {
+			const int months = badge.value("count").toInt(1);
+			QString url;
+			for (const auto &[need, picture] : subscriberBadges)
+				if (need <= months)
+					url = picture;
+			if (url.isEmpty())
+				url = subscriberBadges.first().second;
+			const QJsonObject image = badgeImage(url, badge.value("text").toString("Subscriber"), "subscriber");
+			if (!image.isEmpty())
+				o.badgeImages.append(image);
+		}
 		QString name;
 		if (type == "broadcaster")
 			name = "owner";
@@ -131,10 +169,108 @@ QJsonObject toMessage(const QJsonObject &data, const QString &channel)
 		if (!name.isEmpty() && !o.badges.contains(name))
 			o.badges << name;
 	}
+	// Las insignias con imagen de Kick: nivel, eventos, regalador de Kicks…
+	for (const QJsonValue v : identity.value("badges_v2").toArray()) {
+		const QJsonObject b = v.toObject();
+		const QString name = b.value("name").toString();
+		const int level = b.value("metadata").toObject().value("level").toInt();
+		const QJsonObject image =
+			badgeImage(b.value("image_url").toString(), level > 0 ? QStringLiteral("%1 %2").arg(name).arg(level) : name);
+		if (!image.isEmpty())
+			o.badgeImages.append(image);
+	}
 	o.id = idText(data.value("id"));
 	o.authorId = idText(sender.value("id"));
+	o.login = slugOf(sender);
+	if (data.value("type").toString() == "reply") {
+		const QJsonObject meta = data.value("metadata").toObject();
+		o.replyAuthor = meta.value("original_sender").toObject().value("username").toString();
+		// El texto original puede traer emotes como [emote:id:nombre]: se dejan sus nombres.
+		static const QRegularExpression emote(QStringLiteral("\\[emote:\\d+:([^\\]]*)\\]"));
+		o.replyText = meta.value("original_message").toObject().value("content").toString();
+		o.replyText.replace(emote, QStringLiteral("\\1"));
+	}
 	return makeMessage("kick", channel, sender.value("username").toString("?"),
 			   splitContent(data.value("content").toString()), o);
+}
+
+QJsonObject toEventMessage(const QString &event, const QJsonObject &data, const QString &channel)
+{
+	MessageOptions o;
+	o.kind = "highlight";
+	QString author;
+	QJsonArray parts;
+	if (event == "RewardRedeemedEvent") {
+		author = data.value("username").toString();
+		const QString title = data.value("reward_title").toString();
+		o.systemText = title.isEmpty() ? Text{"Event.RewardUnnamed", {author, QString()}}
+					       : Text{"Event.Reward", {author, QString(), title}};
+		o.accent = data.value("reward_background_color").toString();
+		o.authorId = idText(data.value("user_id"));
+		const QString input = data.value("user_input").toString();
+		if (!input.isEmpty())
+			parts = splitContent(input);
+	} else if (event == "KicksGifted") {
+		const QJsonObject sender = data.value("sender").toObject();
+		const QJsonObject gift = data.value("gift").toObject();
+		author = sender.value("username").toString();
+		o.color = sender.value("username_color").toString();
+		o.authorId = idText(sender.value("id"));
+		o.login = slugOf(sender);
+		o.id = data.value("gift_transaction_id").toString();
+		const int amount = gift.value("amount").toInt();
+		if (amount > 0)
+			o.amount = QStringLiteral("%1 KICKS").arg(amount);
+		o.systemText = Text{"Event.KicksGift", {author, gift.value("name").toString()}};
+		const QString message = data.value("message").toString();
+		if (!message.isEmpty())
+			parts = splitContent(message);
+	} else if (event == "App\\Events\\SubscriptionEvent") {
+		author = data.value("username").toString();
+		const int months = data.value("months").toInt();
+		o.systemText = months > 1 ? Text{"Event.SubMonths", {author, QString::number(months)}}
+					  : Text{"Event.Sub", {author}};
+	} else if (event == "App\\Events\\GiftedSubscriptionsEvent") {
+		author = data.value("gifter_username").toString();
+		const int count = data.value("gifted_usernames").toArray().size();
+		o.systemText = count > 1 ? Text{"Event.GiftSubs", {author, QString::number(count)}}
+					 : Text{"Event.GiftSub", {author}};
+	} else if (event == "App\\Events\\StreamHostEvent") {
+		author = data.value("host_username").toString();
+		const int viewers = data.value("number_viewers").toInt();
+		o.systemText = viewers == 1 ? Text{"Event.RaidOne", {author}}
+					    : Text{"Event.Raid", {author, QString::number(viewers)}};
+		const QString message = data.value("optional_message").toString();
+		if (!message.isEmpty())
+			parts = splitContent(message);
+	} else {
+		return {};
+	}
+	if (author.isEmpty())
+		author = QStringLiteral("?");
+	return makeMessage("kick", channel, author, parts, o);
+}
+
+QJsonObject toPrediction(const QJsonObject &data)
+{
+	const QJsonObject p = data.value("prediction").toObject();
+	const QString id = p.value("id").toString();
+	if (id.isEmpty())
+		return {};
+	const QString state = p.value("state").toString();
+	if (state == "CANCELLED" || state == "CANCELED")
+		return removeEvent("poll", "kick");
+	double total = 0;
+	const QJsonArray outcomes = p.value("outcomes").toArray();
+	for (const QJsonValue v : outcomes)
+		total += v.toObject().value("total_vote_amount").toDouble();
+	QList<QPair<QString, double>> options;
+	for (const QJsonValue v : outcomes) {
+		const QJsonObject outcome = v.toObject();
+		options.append({outcome.value("title").toString(),
+				total > 0 ? 100.0 * outcome.value("total_vote_amount").toDouble() / total : 0.0});
+	}
+	return pollEvent("kick", id, p.value("title").toString(), "prediction", options, QString(), state != "ACTIVE");
 }
 
 QJsonObject toDeletion(const QString &event, const QJsonObject &data)
@@ -207,13 +343,41 @@ protected:
 								: Text{"Error.KickChannel", {error, source_.channel}});
 		}
 
+		// El id del canal (para los Kicks y las predicciones) y las insignias de suscriptor. Si Kick
+		// bloquea la consulta, el chat funciona igual, sin eso.
+		if (channelId_.isEmpty()) {
+			QString error;
+			const QJsonObject info = channelInfo(source_.channel, error);
+			const QJsonValue id = info.value("id");
+			if (id.isDouble())
+				channelId_ = QString::number(id.toInteger());
+			subscriberBadges_ = parseSubscriberBadges(info.value("subscriber_badges").toArray());
+			const QJsonValue user = info.value("user_id");
+			if (user.isDouble())
+				userId_ = QString::number(user.toInteger());
+		}
+		// Emotes de 7TV (en Kick no hay BTTV ni FFZ): los globales y los del canal.
+		emotes::Map extra;
+		if (emotes::enabled()) {
+			extra = emotes::global7tv();
+			const emotes::Map mine = emotes::kickChannel(userId_);
+			for (auto it = mine.constBegin(); it != mine.constEnd(); ++it)
+				extra.insert(it.key(), it.value());
+		}
+
 		if (url_.isEmpty())
 			url_ = resolvePusherUrl();
 		auto ws = openSocket(url_.toStdString(), {{"Origin", "https://kick.com"}});
-		QJsonObject subscribe{{"event", "pusher:subscribe"},
-				      {"data",
-				       QJsonObject{{"auth", ""}, {"channel", "chatrooms." + chatroom_ + ".v2"}}}};
-		ws->send(QJsonDocument(subscribe).toJson(QJsonDocument::Compact).toStdString());
+		// chatrooms.<id>.v2: mensajes, moderación, fijados y suscripciones · chatroom_<id>: canjes de
+		// recompensas · channel_<id>: Kicks · predictions-channel-<id>: predicciones.
+		QStringList channels{"chatrooms." + chatroom_ + ".v2", "chatroom_" + chatroom_};
+		if (!channelId_.isEmpty())
+			channels << "channel_" + channelId_ << "predictions-channel-" + channelId_;
+		for (const QString &channel : channels) {
+			const QJsonObject subscribe{{"event", "pusher:subscribe"},
+						    {"data", QJsonObject{{"auth", ""}, {"channel", channel}}}};
+			ws->send(QJsonDocument(subscribe).toJson(QJsonDocument::Compact).toStdString());
+		}
 
 		std::string raw;
 		while (!stopped()) {
@@ -228,7 +392,8 @@ protected:
 			if (name == "pusher:ping") {
 				ws->send(R"({"event":"pusher:pong","data":{}})");
 			} else if (name == "pusher_internal:subscription_succeeded") {
-				report_("connected", Text());
+				if (evt.value("channel").toString().endsWith(".v2"))
+					report_("connected", Text());
 			} else if (name == "pusher:error") {
 				url_.clear(); // quizá cambió la clave: se vuelve a pedir al reconectar
 				QJsonValue data = evt.value("data");
@@ -238,7 +403,23 @@ protected:
 				throw ChatError(Text{"Error.Pusher", {QString::number(err.value("code").toInt()),
 								      err.value("message").toString()}});
 			} else if (name == "App\\Events\\ChatMessageEvent") {
-				post_(toMessage(eventData(evt), source_.channel));
+				QJsonObject m = toMessage(eventData(evt), source_.channel, subscriberBadges_);
+				if (!extra.isEmpty() && emotes::enabled())
+					m.insert("parts", emotes::apply(m.value("parts").toArray(), extra));
+				post_(m);
+			} else if (name == "App\\Events\\PinnedMessageCreatedEvent") {
+				const QJsonObject pinned =
+					toMessage(eventData(evt).value("message").toObject(), source_.channel, subscriberBadges_);
+				if (!pinned.value("parts").toArray().isEmpty())
+					post_(pinnedEvent("kick", pinned));
+			} else if (name == "App\\Events\\PinnedMessageDeletedEvent") {
+				post_(removeEvent("pinned", "kick"));
+			} else if (name == "PredictionUpdated") {
+				const QJsonObject poll = toPrediction(eventData(evt));
+				if (!poll.isEmpty())
+					post_(poll);
+			} else if (QJsonObject m = toEventMessage(name, eventData(evt), source_.channel); !m.isEmpty()) {
+				post_(m);
 			} else {
 				QJsonObject deletion = toDeletion(name, eventData(evt));
 				if (!deletion.isEmpty())
@@ -249,6 +430,9 @@ protected:
 
 private:
 	QString chatroom_; // se conserva entre reconexiones
+	QString channelId_;
+	QString userId_;
+	SubscriberBadges subscriberBadges_;
 	QString url_;      // ídem, salvo si Pusher la rechaza
 };
 

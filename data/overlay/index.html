@@ -6,6 +6,7 @@
 <!-- La fuente "Multichat" del plugin carga esta página y le manda los mensajes con el
      evento "multichat" (javascript_event de obs-browser):
        {type: "config", config: {...}} · {type: "message", message: {...}} · {type: "clear"}
+       · {type: "avatar", key, url} (la foto de alguien llegó después que su mensaje)
        · {type: "delete", ...} · {type: "restore", messages: [...]} (deshacer tras vaciar) -->
 <style>
   :root { --fs: 22px; --gap: 5px; --pad-y: 6px; --pad-x: 10px; --msg-py: 5px; --msg-px: 11px; --bg-rgb: 0, 0, 0; --bg-alpha: .6; --bg-radius: 9px; --bg-bw: 0px; --bg-brgb: 255, 255, 255;
@@ -24,6 +25,14 @@
   .msg.hl { border-left: 4px solid var(--pc); padding-left: max(0px, calc(var(--msg-px) - 2px)); }
   body.bg .msg.hl { background: color-mix(in srgb, var(--pc) 30%, rgba(var(--bg-rgb), var(--bg-alpha))); }
   .sys { font-size: .8em; opacity: .85; font-style: italic; }
+  /* Foto de perfil de quien escribe: solo con la casilla de la fuente activada. */
+  .avatar { display: none; width: calc(1.5em * var(--avs, 1)); height: calc(1.5em * var(--avs, 1)); border-radius: var(--avr, 50%);
+    object-fit: cover; vertical-align: middle; margin: -.3em .3em -.2em 0; }
+  body.avatars .avatar { display: inline-block; }
+  /* A la derecha o arriba del mensaje (en horizontal siempre va antes del nombre). */
+  body.avatars.av-right:not(.h) .msg > .avatar, body.avatars.av-right:not(.h) .paid-h > .avatar { float: right; margin: 0 0 0 .4em; }
+  body.avatars.av-right:not(.h) .msg { display: flow-root; }
+  body.avatars.av-top:not(.h) .msg > .avatar, body.avatars.av-top:not(.h) .paid-h > .avatar { display: block; margin: 0 0 .2em; }
   .pf { display: inline-block; vertical-align: -.15em; margin-right: .3em; filter: drop-shadow(0 1px 2px #000a); }
   .pf svg { width: 1em; height: 1em; display: block; }
   .badge { display: inline-block; font-size: .55em; font-weight: 800; padding: .1em .4em; margin-right: .35em;
@@ -35,7 +44,35 @@
   .author { font-weight: 800; }
   .body { font-weight: var(--fw, 500); }
   .emote { height: 1.6em; vertical-align: middle; margin: -.3em .05em; }
-  .noicons .pf, .nobadges .badge { display: none; }
+  /* Los GIF del chat de Twitch: grandes y en su propia línea (en horizontal, del alto de la cinta). */
+  .emote.gif { display: block; height: auto; max-height: 7em; max-width: 100%; margin: .2em 0; border-radius: .3em; }
+  body.h .emote.gif { display: inline-block; height: 1.6em; max-height: none; margin: -.3em .05em; border-radius: .15em; }
+  .bimg { height: 1.05em; width: auto; vertical-align: -.17em; margin-right: .25em; }
+  .noicons .pf, .nobadges .badge, .nobadges .bimg { display: none; }
+  /* Respuesta: el mensaje al que contesta, en una línea pequeña encima. */
+  .reply { font-size: .72em; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .reply b { font-weight: 800; }
+  body.h .reply { display: inline; margin-right: .5em; }
+  body.h .reply .rt { display: none; }
+  /* Primer mensaje de alguien en el canal. */
+  .first-tag { display: inline-block; font-size: .55em; font-weight: 800; padding: .1em .45em; margin-right: .35em;
+    border-radius: .3em; vertical-align: .25em; background: #f5b942; color: #000; text-shadow: none; }
+  .msg.first { border-left: 4px solid #f5b942; padding-left: max(0px, calc(var(--msg-px) - 2px)); }
+  /* Encuestas, predicciones y mensaje fijado: tarjetas arriba del chat (solo en vertical). */
+  .card { flex-basis: 100%; box-sizing: border-box; padding: .35em .6em .45em; border-radius: max(6px, var(--bg-radius));
+    background: rgba(var(--bg-rgb), max(.55, var(--bg-alpha))); text-shadow: none; font-size: .78em; animation: in .25s ease-out;
+    border-left: 4px solid var(--pc); box-shadow: 0 2px 8px #0005; }
+  .card .ch { display: flex; align-items: center; gap: .35em; font-weight: 800; margin-bottom: .2em; }
+  .card .ch .pf { margin-right: 0; }
+  .card .ct { opacity: .7; font-weight: 700; font-size: .85em; text-transform: uppercase; letter-spacing: .04em; }
+  .card .cs { margin-left: auto; opacity: .7; font-size: .85em; font-weight: 700; }
+  .opt { position: relative; margin-top: .22em; padding: .12em .45em; border-radius: .35em; overflow: hidden;
+    background: rgba(255, 255, 255, .08); display: flex; gap: .5em; }
+  .opt i { position: absolute; inset: 0 auto 0 0; background: var(--pc); opacity: .35; transition: width .6s ease; }
+  .opt.win i { opacity: .6; }
+  .opt span { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opt .pc { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 800; }
+  .card .pm { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* Super Chats de YouTube: tarjeta de dos franjas con los colores que manda YouTube según el
      monto (--ph/--pb fondos, --pht/--pbt textos). Mandan sobre el estilo de fondo elegido. */
   html body .msg.paid { padding: 0 !important; border: 0 !important; border-radius: max(6px, var(--bg-radius)) !important;
@@ -141,7 +178,7 @@ function renderBody(m, authorColorValue) {
     if (p.type === 'emote' && !src) {
       body.appendChild(document.createTextNode(p.name || ''));
     } else if (p.type === 'emote') {
-      const img = el('img', 'emote');
+      const img = el('img', p.gif ? 'emote gif' : 'emote');
       img.src = src;
       img.alt = p.name;
       img.onerror = () => img.replaceWith(document.createTextNode(p.name));
@@ -161,8 +198,9 @@ function renderPaid(m, paid) {
   for (const [name, value] of [['--ph', paid.header], ['--pb', paid.body], ['--pht', paid.headerText], ['--pbt', paid.bodyText]])
     row.style.setProperty(name, value);
   const head = el('div', 'paid-h');
+  addAvatar(row, head, m);
   head.appendChild(platformIcon(m.platform));
-  for (const b of m.badges || []) if (BADGES[b]) head.appendChild(el('span', 'badge b-' + b, badgeLabel(b, config)));
+  renderBadges(head, m, config);
   head.appendChild(el('span', 'author', m.author));
   if (m.amount) head.appendChild(el('span', 'amount', m.amount));
   row.appendChild(head);
@@ -209,7 +247,8 @@ function pin(m, paid) {
   if (config.paidPin === false || !paid.pin) return;
   if (m.id && [...pins.children].some(chip => chip.dataset.id === m.id)) return;
   // En la cinta, como mucho 2: el resto del ancho es para los mensajes.
-  while (pins.children.length >= (config.layout === 'horizontal' ? 2 : 4)) unpin(pins.firstChild);
+  const chips = () => [...pins.children].filter(c => !c.classList.contains('card'));
+  while (chips().length >= (config.layout === 'horizontal' ? 2 : 4)) unpin(chips()[0]);
   const chip = el('div', 'pin');
   chip.dataset.id = m.id || '';
   chip.dataset.source = m.source || '';
@@ -224,25 +263,122 @@ function pin(m, paid) {
   layoutPins();
 }
 function clearPins() {
-  for (const chip of [...pins.children]) unpin(chip);
+  for (const chip of [...pins.children]) if (!chip.classList.contains('card')) unpin(chip);
+}
+
+// Encuestas, predicciones y mensajes fijados de cada chat ("<source>|<type>" → evento). Se
+// muestran como tarjetas arriba, antes de los Super Chats fijados; como mucho dos.
+const events = new Map();
+function eventKey(e) { return `${e.source || ''}|${e.type}`; }
+function applyEvent(e) {
+  if (!e || (e.type !== 'poll' && e.type !== 'pinned')) return;
+  if (e.remove) events.delete(eventKey(e));
+  else events.set(eventKey(e), e);
+}
+function renderPoll(e) {
+  const card = el('div', 'card');
+  card.style.setProperty('--pc', accentOf(e));
+  const head = el('div', 'ch');
+  head.appendChild(platformIcon(e.platform));
+  head.appendChild(el('span', 'ct', e.kind === 'prediction' ? (config.predictionLabel || 'Prediction') : (config.pollLabel || 'Poll')));
+  if (e.closed) head.appendChild(el('span', 'cs', config.closedLabel || 'Closed'));
+  else if (e.total) head.appendChild(el('span', 'cs', e.total));
+  card.appendChild(head);
+  card.appendChild(el('div', '', e.title));
+  const options = Array.isArray(e.options) ? e.options.slice(0, 6) : [];
+  const best = Math.max(0, ...options.map(o => Number(o.percent) || 0));
+  for (const o of options) {
+    const percent = Math.max(0, Math.min(100, Number(o.percent) || 0));
+    const row = el('div', 'opt' + (e.closed && best > 0 && percent === best ? ' win' : ''));
+    const bar = el('i');
+    bar.style.width = percent + '%';
+    row.appendChild(bar);
+    row.appendChild(el('span', '', o.text));
+    row.appendChild(el('span', 'pc', Math.round(percent) + '%'));
+    card.appendChild(row);
+  }
+  return card;
+}
+function renderPinned(e) {
+  const m = e.message || {};
+  const card = el('div', 'card');
+  card.style.setProperty('--pc', accentOf(e));
+  const head = el('div', 'ch');
+  head.appendChild(platformIcon(e.platform));
+  head.appendChild(el('span', 'ct', '📌 ' + (config.pinnedLabel || 'Pinned')));
+  card.appendChild(head);
+  const body = el('div', 'pm');
+  const author = el('span', 'author', m.author || '');
+  author.style.color = authorColor(config, m);
+  body.appendChild(author);
+  body.appendChild(document.createTextNode(': '));
+  body.appendChild(renderBody(m, author.style.color));
+  card.appendChild(body);
+  return card;
+}
+function renderEvents() {
+  for (const card of [...pins.querySelectorAll('.card')]) card.remove();
+  if (config.layout !== 'horizontal' && config.chatExtras !== false) {
+    const shown = [...events.values()].filter(e => config.platforms.includes(e.platform)).slice(-2);
+    for (const e of shown.reverse()) pins.insertBefore(e.type === 'poll' ? renderPoll(e) : renderPinned(e), pins.firstChild);
+  }
+  layoutPins();
+  trimOverflow();
+}
+
+// "↪ Ana: texto" del mensaje al que responde.
+function renderReply(m) {
+  const reply = el('div', 'reply');
+  reply.appendChild(document.createTextNode('↪ '));
+  reply.appendChild(el('b', '', m.reply.author));
+  if (m.reply.text) reply.appendChild(el('span', 'rt', ': ' + m.reply.text));
+  return reply;
+}
+
+// La foto va antes del logo de la plataforma. Si aún no se sabe (Twitch y Kick la piden aparte), la
+// fila guarda la clave para ponerla cuando llegue el evento "avatar".
+function addAvatar(row, parent, m) {
+  const img = avatarImage(m.avatar);
+  if (img) parent.appendChild(img);
+  else if (typeof m.akey === 'string' && m.akey) row.dataset.akey = m.akey;
+}
+
+function lateAvatar(key, url) {
+  if (typeof key !== 'string' || !key) return;
+  for (const row of list.children) {
+    if (row.dataset.akey !== key) continue;
+    delete row.dataset.akey;
+    const head = row.querySelector('.head, .paid-h .pf');
+    const img = avatarImage(url);
+    if (head && img) head.before(img);
+  }
+  trimOverflow();
 }
 
 function render(m) {
   const paid = paidOf(m);
   if (paid) return renderPaid(m, paid);
-  const row = el('div', 'msg' + (m.kind === 'highlight' ? ' hl' : ''));
+  const first = m.first === true && config.firstMsg !== false && m.kind !== 'highlight';
+  const row = el('div', 'msg' + (m.kind === 'highlight' ? ' hl' : '') + (first ? ' first' : ''));
   row.dataset.id = m.id || '';
   row.dataset.source = m.source || '';
-  row.style.setProperty('--pc', PLATFORMS[m.platform] || '#888');
+  row.style.setProperty('--pc', accentOf(m));
   if (m.system) row.appendChild(el('div', 'sys', m.system));
-  row.appendChild(platformIcon(m.platform));
-  for (const b of m.badges || []) if (BADGES[b]) row.appendChild(el('span', 'badge b-' + b, badgeLabel(b, config)));
-  if (m.amount) row.appendChild(el('span', 'amount', m.amount));
+  if (m.reply && typeof m.reply.author === 'string' && config.replies !== false) row.appendChild(renderReply(m));
+  addAvatar(row, row, m);
+  // Logo, insignias y nombre van juntos en .head: en línea con el texto, salvo en el estilo
+  // "Etiqueta", que los pone como una etiqueta encima de la barra del mensaje.
+  const head = el('span', 'head');
+  head.appendChild(platformIcon(m.platform));
+  if (first) head.appendChild(el('span', 'first-tag', config.firstLabel || 'NEW'));
+  renderBadges(head, m, config);
+  if (m.amount) head.appendChild(el('span', 'amount', m.amount));
   const author = el('span', 'author', m.author);
   author.style.color = authorColor(config, m);
-  row.appendChild(author);
+  head.appendChild(author);
+  row.appendChild(head);
   if (m.parts && m.parts.length) {
-    row.appendChild(document.createTextNode(m.action ? ' ' : ': '));
+    row.appendChild(el('span', 'sep', m.action ? ' ' : ': '));
     row.appendChild(renderBody(m, author.style.color));
   }
   return row;
@@ -356,7 +492,10 @@ setInterval(updateClock, 1000);
 
 function applyConfig(c) {
   const { layout, scroll } = config;
+  const eventsLook = () => JSON.stringify([config.layout, config.chatExtras, config.platforms, config.pollLabel, config.pinnedLabel, config.size]);
+  const lookBefore = eventsLook();
   config = { ...config, ...c };
+  if (eventsLook() !== lookBefore) setTimeout(renderEvents);
   if (config.layout !== layout || config.scroll !== scroll) { list.textContent = ''; clearPins(); }
   if (config.paidPin === false || config.paidColors === false) clearPins();
   document.body.classList.toggle('h', config.layout === 'horizontal');
@@ -377,6 +516,8 @@ function applyConfig(c) {
   document.body.classList.toggle('top', config.align === 'top');
   document.body.classList.toggle('noicons', !config.icons);
   document.body.classList.toggle('nobadges', !config.badges);
+  document.body.classList.toggle('avatars', !!config.avatars);
+  applyAvatarLayout(config);
   document.body.classList.toggle('clock', !!config.clock);
   document.body.classList.toggle('clock-bottom', config.clockPosition === 'bottom');
   updateClock();
@@ -421,8 +562,16 @@ window.addEventListener('multichat', e => {
     if (!data.message.pinned) add(data.message);
     const paid = paidOf(data.message);
     if (paid) pin(data.message, paid);
-  } else if (data.type === 'delete') removeDeleted(data);
+  } else if (data.type === 'avatar') lateAvatar(data.key, data.url);
+  else if (data.type === 'delete') removeDeleted(data);
   else if (data.type === 'clear') { list.textContent = ''; clearPins(); }
+  else if (data.type === 'event') { applyEvent(data.event); renderEvents(); }
+  else if (data.type === 'events' && Array.isArray(data.events)) {
+    const before = JSON.stringify([...events.values()]);
+    events.clear();
+    for (const e of data.events) applyEvent(e);
+    if (JSON.stringify([...events.values()]) !== before) renderEvents();
+  }
   else if (data.type === 'restore') restore(data.messages);
 });
 
