@@ -207,7 +207,7 @@ void Updater::checkWithoutApi(bool manual, const QString &apiError)
 		curl->deleteLater();
 		busy_ = false;
 		const chat::Release release =
-			chat::releaseFromTagUrl(url, QStringLiteral("alejox/multi-chat"), QString::fromLatin1(kAssetSuffix));
+			chat::releaseFromTagUrl(url, QStringLiteral("L4l3y3nd4/multi-chat"), QString::fromLatin1(kAssetSuffix));
 		if (code != 0 || release.version.isEmpty()) {
 			obs_log(LOG_INFO, "could not check for updates without the API either (curl %d)", code);
 			if (manual)
@@ -253,7 +253,7 @@ void Updater::fetchNotes(chat::Release release, bool manual)
 	});
 	curl->start(systemTool("curl"),
 		    {"-fsSL", "--max-time", "20",
-		     QStringLiteral("https://raw.githubusercontent.com/alejox/multi-chat/v%1/CHANGELOG.md").arg(release.version)});
+		     QStringLiteral("https://raw.githubusercontent.com/L4l3y3nd4/multi-chat/v%1/CHANGELOG.md").arg(release.version)});
 }
 
 void Updater::offer(const chat::Release &release, bool manual)
