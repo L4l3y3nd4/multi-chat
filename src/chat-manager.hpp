@@ -87,6 +87,13 @@ public:
 	// Changing one reconnects the Twitch chats.
 	QString twitchSetting(const QString &key) const { return config_.value(key).toString(); }
 	void setTwitchSetting(const QString &key, const QString &value);
+	// Twitch chats in the list (channel names), and whether a token is set to write or moderate.
+	QStringList twitchChannels() const;
+	bool twitchCanAct() const;
+	// Runs what was typed in the dock's chat box (text or /ban, /timeout, /unban) in `channel`, or a
+	// moderation action from a message's menu, in the background; twitchActionDone tells the result.
+	void twitchAction(const QString &channel, const QString &input);
+	void twitchModerate(const QJsonObject &message, const QString &action, int seconds = 0);
 	// Scenes from older versions had a per-source "preview": the first one turned on by hand
 	// turns the switch on, once (see chat::adoptLegacyPreview). Callable from any thread.
 	void adoptLegacyPreview(bool legacyPreview);
@@ -163,6 +170,8 @@ signals:
 	void voiceSettingsChanged();
 	// The Twitch token was renewed on its own (the settings dialog shows the new one).
 	void twitchTokensChanged();
+	// Result of twitchAction/twitchModerate: `text` empty when there is nothing to say.
+	void twitchActionDone(bool ok, const QString &text);
 	// Cambió el destacado; vacío = se quitó.
 	void featuredChanged(const QJsonObject &message);
 	void featuredPausedChanged(bool paused);
@@ -171,6 +180,9 @@ private:
 	qint64 now() const;
 	QString text(const QString &key) const;
 	void log(bool warning, const QString &line) const;
+	void storeTwitchTokens(const QString &token, const QString &refresh);
+	void runTwitchAction(const QString &channel, const QVariant &command, const QString &userId,
+			     const QString &messageId);
 	void tick();
 	bool wants(const Source &s) const;
 	void connectSource(Source &s);

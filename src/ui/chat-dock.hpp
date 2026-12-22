@@ -15,6 +15,7 @@
 #include "chat-view.hpp"
 
 class FlowLayout;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QMenu;
@@ -44,6 +45,10 @@ private:
 	void closeSearch();
 	void updateSearchCount();
 	void setShowTimestamps(bool show);
+	// Twitch chat box: visible with Twitch chats and a token (and not turned off in the gear menu).
+	void updateChatBar();
+	void sendChat();
+	void replyTo(const QJsonObject &message);
 
 	QLabel *status_ = nullptr;
 	QLabel *statusEye_ = nullptr;     // tinted eye icon before the total viewers
@@ -67,6 +72,12 @@ private:
 	QTimer undoTimer_;
 	QSet<QString> hidden_;
 	int fontSize_ = 11;
+	QWidget *chatBar_ = nullptr;
+	QComboBox *chatChannel_ = nullptr;
+	QLineEdit *chatInput_ = nullptr;
+	QLabel *chatFeedback_ = nullptr;
+	QTimer feedbackTimer_;
+	bool chatBox_ = true;
 };
 
 void open_multichat_settings(QWidget *parent);

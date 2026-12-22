@@ -144,6 +144,39 @@ struct RefreshResult {
 	int expiresIn = 0;
 };
 RefreshResult parseRefresh(const QJsonObject &response);
+// Pide un token nuevo con el refresh token: con la app propia (id y secreto) directamente en
+// Twitch; si no, con TwitchTokenGenerator. accessToken vacío = falló. Hace red.
+RefreshResult refreshAccessToken(const QString &refreshToken, const QString &clientId, const QString &clientSecret);
+
+// Lo que se escribe en la caja de chat del panel: texto normal o /ban, /unban (/untimeout),
+// /timeout (/to) usuario [duración] [motivo]. Delete solo llega desde el menú de un mensaje.
+struct Command {
+	enum Kind { Chat, Ban, Unban, Timeout, Delete, Invalid } kind = Invalid;
+	QString user;   // en minúsculas, sin @
+	QString text;   // Chat
+	QString reason; // Ban, Timeout
+	int seconds = 0; // Timeout
+	Text error;      // Invalid
+};
+Command parseCommand(const QString &input);
+// "600", "10m", "1h", "1d", "1w" en segundos (de 1 s a 2 semanas); 0 si no es una duración.
+int parseDuration(const QString &text);
+QString formatDuration(int seconds);
+// Permiso del token que necesita cada acción.
+QString requiredScope(Command::Kind kind);
+
+struct ActionAuth {
+	QString token, refreshToken, clientId, clientSecret;
+};
+struct ActionResult {
+	bool ok = false;
+	Text message; // vacío = nada que decir (mensaje enviado)
+	QString newToken, newRefreshToken; // si hubo que renovar el token
+};
+// Ejecuta la acción en el canal con la API de Twitch (bloquea: hacerlo fuera del hilo de la
+// interfaz). userId/messageId: del mensaje del menú, para no tener que buscarlos.
+ActionResult runAction(const ActionAuth &auth, const QString &channel, const Command &cmd,
+		       const QString &userId = {}, const QString &messageId = {});
 std::shared_ptr<Connector> create(const SourceInfo &source, Connector::PostFn post, Connector::ReportFn report);
 } // namespace twitch
 
@@ -332,3 +365,6 @@ std::shared_ptr<Connector> create(const SourceInfo &source, Connector::PostFn po
 } // namespace demo
 
 } // namespace chat
+
+#include <QMetaType>
+Q_DECLARE_METATYPE(chat::twitch::Command)

@@ -7,6 +7,7 @@
 
 #include <QJsonDocument>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSet>
 #include <QUrl>
 
@@ -326,6 +327,258 @@ TokenInfo parseValidate(const QJsonObject &response)
 	return t;
 }
 
+RefreshResult refreshAccessToken(const QString &refreshToken, const QString &clientId, const QString &clientSecret)
+{
+	if (refreshToken.trimmed().isEmpty())
+		return {};
+	net::Response res;
+	if (!clientId.trimmed().isEmpty() && !clientSecret.trimmed().isEmpty()) {
+		const QByteArray form = "grant_type=refresh_token&refresh_token=" +
+					QUrl::toPercentEncoding(refreshToken.trimmed()) +
+					"&client_id=" + QUrl::toPercentEncoding(clientId.trimmed()) +
+					"&client_secret=" + QUrl::toPercentEncoding(clientSecret.trimmed());
+		res = net::request("POST", "https://id.twitch.tv/oauth2/token",
+				   {{"Content-Type", "application/x-www-form-urlencoded"}}, form.toStdString());
+	} else {
+		const QJsonObject body{{"refresh_token", refreshToken.trimmed()}};
+		res = net::postJson("https://twitchtokengenerator.com/api/v2/tokens/refresh",
+				    QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
+	}
+	if (!res.ok())
+		return {};
+	return parseRefresh(QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object());
+}
+
+int parseDuration(const QString &text)
+{
+	static const QRegularExpression re(QStringLiteral("^(\\d+)\\s*([smhdw]?)$"),
+					   QRegularExpression::CaseInsensitiveOption);
+	const QRegularExpressionMatch m = re.match(text.trimmed());
+	if (!m.hasMatch())
+		return 0;
+	qint64 n = m.captured(1).toLongLong();
+	const QString unit = m.captured(2).toLower();
+	if (unit == "m")
+		n *= 60;
+	else if (unit == "h")
+		n *= 3600;
+	else if (unit == "d")
+		n *= 86400;
+	else if (unit == "w")
+		n *= 604800;
+	return int(std::clamp<qint64>(n, 1, 1209600)); // Twitch: de 1 s a 2 semanas
+}
+
+Command parseCommand(const QString &input)
+{
+	Command c;
+	const QString text = input.trimmed();
+	if (text.isEmpty()) {
+		c.kind = Command::Invalid;
+		return c;
+	}
+	if (!text.startsWith('/')) {
+		c.kind = Command::Chat;
+		c.text = text;
+		return c;
+	}
+	QStringList words = text.mid(1).split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+	const QString name = words.isEmpty() ? QString() : words.takeFirst().toLower();
+	auto takeUser = [&words]() {
+		QString user = words.isEmpty() ? QString() : words.takeFirst();
+		if (user.startsWith('@'))
+			user = user.mid(1);
+		return user.toLower();
+	};
+	if (name == "ban") {
+		c.kind = Command::Ban;
+		c.user = takeUser();
+		c.reason = words.join(' ');
+	} else if (name == "unban" || name == "untimeout") {
+		c.kind = Command::Unban;
+		c.user = takeUser();
+	} else if (name == "timeout" || name == "to") {
+		c.kind = Command::Timeout;
+		c.user = takeUser();
+		c.seconds = 600;
+		if (!words.isEmpty() && parseDuration(words.first()) > 0)
+			c.seconds = parseDuration(words.takeFirst());
+		c.reason = words.join(' ');
+	} else {
+		c.kind = Command::Invalid;
+		c.error = Text{"Mod.UnknownCommand", {"/" + name}};
+		return c;
+	}
+	if (c.user.isEmpty()) {
+		c.kind = Command::Invalid;
+		c.error = Text{"Mod.NeedUser", {"/" + name}};
+	}
+	return c;
+}
+
+QString requiredScope(Command::Kind kind)
+{
+	switch (kind) {
+	case Command::Chat:
+		return QStringLiteral("user:write:chat");
+	case Command::Ban:
+	case Command::Unban:
+	case Command::Timeout:
+		return QStringLiteral("moderator:manage:banned_users");
+	case Command::Delete:
+		return QStringLiteral("moderator:manage:chat_messages");
+	case Command::Invalid:
+		break;
+	}
+	return {};
+}
+
+namespace {
+QJsonObject jsonOf(const net::Response &res)
+{
+	return QJsonDocument::fromJson(QByteArray::fromStdString(res.body)).object();
+}
+
+// Error de Helix como texto para la persona.
+Text helixFailure(const net::Response &res, const QString &scope)
+{
+	const QString message = jsonOf(res).value("message").toString();
+	if (res.status == 401 && message.contains("scope", Qt::CaseInsensitive))
+		return Text{"Mod.MissingScope", {scope}};
+	if (res.status == 403)
+		return Text{"Mod.NotModerator", {}};
+	if (res.status == 0)
+		return Text{"Mod.Network", {}};
+	return Text{"Mod.Failed", {message.isEmpty() ? QString::number(res.status) : message}};
+}
+} // namespace
+
+ActionResult runAction(const ActionAuth &authIn, const QString &channel, const Command &cmd, const QString &userIdIn,
+		       const QString &messageId)
+{
+	ActionResult out;
+	if (cmd.kind == Command::Invalid) {
+		out.message = cmd.error;
+		return out;
+	}
+	QString bearer = authIn.token.trimmed();
+	if (bearer.startsWith("oauth:", Qt::CaseInsensitive))
+		bearer = bearer.mid(6);
+	auto validate = [&bearer] {
+		return net::get("https://id.twitch.tv/oauth2/validate",
+				{{"Authorization", "OAuth " + bearer.toStdString()}});
+	};
+	net::Response res = validate();
+	if (res.status == 401) {
+		const RefreshResult r = refreshAccessToken(authIn.refreshToken, authIn.clientId, authIn.clientSecret);
+		if (!r.accessToken.isEmpty()) {
+			bearer = r.accessToken;
+			out.newToken = r.accessToken;
+			out.newRefreshToken = r.refreshToken;
+			res = validate();
+		}
+	}
+	if (res.status == 401) {
+		out.message = Text{"Detail.TwitchTokenInvalid", {}};
+		return out;
+	}
+	if (!res.ok()) {
+		out.message = helixFailure(res, QString());
+		return out;
+	}
+	const TokenInfo token = parseValidate(jsonOf(res));
+	const QString scope = requiredScope(cmd.kind);
+	if (!token.scopes.contains(scope)) {
+		out.message = Text{"Mod.MissingScope", {scope}};
+		return out;
+	}
+	const net::Headers headers{{"Client-Id", token.clientId.toStdString()},
+				   {"Authorization", "Bearer " + bearer.toStdString()}};
+	auto userId = [&headers](const QString &login) {
+		net::Response r = net::get("https://api.twitch.tv/helix/users?login=" +
+						   QUrl::toPercentEncoding(login.toLower()).toStdString(),
+					   headers);
+		return jsonOf(r).value("data").toArray().at(0).toObject().value("id").toString();
+	};
+	const QString broadcaster = userId(channel);
+	if (broadcaster.isEmpty()) {
+		out.message = Text{"Mod.UserNotFound", {channel}};
+		return out;
+	}
+	const std::string base = "broadcaster_id=" + broadcaster.toStdString() +
+				 "&moderator_id=" + token.userId.toStdString();
+
+	if (cmd.kind == Command::Chat) {
+		const QJsonObject body{{"broadcaster_id", broadcaster}, {"sender_id", token.userId}, {"message", cmd.text}};
+		res = net::postJson("https://api.twitch.tv/helix/chat/messages",
+				    QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString(), headers);
+		if (!res.ok()) {
+			out.message = helixFailure(res, scope);
+			return out;
+		}
+		const QJsonObject sent = jsonOf(res).value("data").toArray().at(0).toObject();
+		if (sent.contains("is_sent") && !sent.value("is_sent").toBool()) {
+			const QString why = sent.value("drop_reason").toObject().value("message").toString();
+			out.message = Text{"Mod.NotSent", {why}};
+			return out;
+		}
+		out.ok = true;
+		return out;
+	}
+
+	if (cmd.kind == Command::Delete) {
+		res = net::request("DELETE", "https://api.twitch.tv/helix/moderation/chat?" + base + "&message_id=" +
+						     QUrl::toPercentEncoding(messageId).toStdString(),
+				   headers);
+		out.ok = res.ok();
+		out.message = out.ok ? Text{"Mod.Deleted", {}} : helixFailure(res, scope);
+		return out;
+	}
+
+	QString target = userIdIn;
+	if (target.isEmpty())
+		target = userId(cmd.user);
+	if (target.isEmpty()) {
+		out.message = Text{"Mod.UserNotFound", {cmd.user}};
+		return out;
+	}
+	if (cmd.kind == Command::Unban) {
+		res = net::request("DELETE", "https://api.twitch.tv/helix/moderation/bans?" + base + "&user_id=" +
+						     target.toStdString(),
+				   headers);
+		out.ok = res.ok();
+		out.message = out.ok ? Text{"Mod.Unbanned", {cmd.user}} : helixFailure(res, scope);
+		return out;
+	}
+	QJsonObject data{{"user_id", target}};
+	if (cmd.kind == Command::Timeout)
+		data.insert("duration", cmd.seconds);
+	if (!cmd.reason.isEmpty())
+		data.insert("reason", cmd.reason.left(500));
+	res = net::postJson("https://api.twitch.tv/helix/moderation/bans?" + base,
+			    QJsonDocument(QJsonObject{{"data", data}}).toJson(QJsonDocument::Compact).toStdString(),
+			    headers);
+	out.ok = res.ok();
+	if (!out.ok)
+		out.message = helixFailure(res, scope);
+	else if (cmd.kind == Command::Timeout)
+		out.message = Text{"Mod.TimedOut", {cmd.user, formatDuration(cmd.seconds)}};
+	else
+		out.message = Text{"Mod.Banned", {cmd.user}};
+	return out;
+}
+
+QString formatDuration(int seconds)
+{
+	if (seconds % 86400 == 0)
+		return QString::number(seconds / 86400) + " d";
+	if (seconds % 3600 == 0)
+		return QString::number(seconds / 3600) + " h";
+	if (seconds % 60 == 0)
+		return QString::number(seconds / 60) + " min";
+	return QString::number(seconds) + " s";
+}
+
 LiveResult checkLive(const QString &channel)
 {
 	LiveResult r;
@@ -550,22 +803,7 @@ private:
 			if (refreshToken.isEmpty())
 				return false;
 			const SourceInfo &src = owner_->source_;
-			net::Response res;
-			if (!src.clientId.trimmed().isEmpty() && !src.clientSecret.trimmed().isEmpty()) {
-				const QByteArray form =
-					"grant_type=refresh_token&refresh_token=" + QUrl::toPercentEncoding(refreshToken) +
-					"&client_id=" + QUrl::toPercentEncoding(src.clientId.trimmed()) +
-					"&client_secret=" + QUrl::toPercentEncoding(src.clientSecret.trimmed());
-				res = net::request("POST", "https://id.twitch.tv/oauth2/token",
-						   {{"Content-Type", "application/x-www-form-urlencoded"}}, form.toStdString());
-			} else {
-				const QJsonObject body{{"refresh_token", refreshToken}};
-				res = net::postJson("https://twitchtokengenerator.com/api/v2/tokens/refresh",
-						    QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString());
-			}
-			if (!res.ok())
-				return false;
-			const RefreshResult r = parseRefresh(parseJson(res.body));
+			const RefreshResult r = refreshAccessToken(refreshToken, src.clientId, src.clientSecret);
 			if (r.accessToken.isEmpty())
 				return false;
 			{

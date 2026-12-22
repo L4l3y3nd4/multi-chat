@@ -9,6 +9,7 @@
 #include "../chat-manager.hpp"
 #include "../config-store.hpp"
 #include "../chat/message.hpp"
+#include "../chat/platforms.hpp"
 #include "../updater.hpp"
 
 #include <obs-module.h>
@@ -17,6 +18,9 @@
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
 #include <QClipboard>
+#include <QTimer>
+#include <QMessageBox>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDesktopServices>
 #include <QDockWidget>
@@ -59,6 +63,7 @@ ChatDock::ChatDock(QWidget *parent) : QWidget(parent)
 	const QJsonObject prefs = ui::loadDockPrefs();
 	fontSize_ = prefs.value("fontSize").toInt(11);
 	timestamps_ = prefs.value("timestamps").toBool(false);
+	chatBox_ = prefs.value("twitchChatBox").toBool(true);
 	for (const QJsonValue v : prefs.value("hidden").toArray())
 		hidden_.insert(v.toString());
 
@@ -232,6 +237,45 @@ ChatDock::ChatDock(QWidget *parent) : QWidget(parent)
 	view_->setFontSize(fontSize_);
 	view_->setHiddenSources(hidden_);
 	view_->setShowTimestamps(timestamps_);
+	// Twitch: escribir en el chat y comandos de moderador (/ban, /timeout, /unban).
+	chatBar_ = new QWidget(this);
+	auto *chatBarLayout = new QVBoxLayout(chatBar_);
+	chatBarLayout->setContentsMargins(0, 2, 0, 0);
+	chatBarLayout->setSpacing(2);
+	auto *chatRow = new QHBoxLayout();
+	chatRow->setSpacing(4);
+	chatChannel_ = new QComboBox(chatBar_);
+	chatChannel_->setToolTip(i18n::tr("Dock.Chat.Channel"));
+	chatChannel_->setAccessibleName(i18n::tr("Dock.Chat.Channel"));
+	chatInput_ = new QLineEdit(chatBar_);
+	chatInput_->setPlaceholderText(i18n::tr("Dock.Chat.Placeholder"));
+	chatInput_->setAccessibleName(i18n::tr("Dock.Chat.Placeholder"));
+	chatInput_->setToolTip(i18n::tr("Dock.Chat.Help"));
+	chatInput_->setMaxLength(500);
+	chatRow->addWidget(chatChannel_);
+	chatRow->addWidget(chatInput_, 1);
+	chatFeedback_ = new QLabel(chatBar_);
+	chatFeedback_->setWordWrap(true);
+	chatFeedback_->hide();
+	chatBarLayout->addLayout(chatRow);
+	chatBarLayout->addWidget(chatFeedback_);
+	root->addWidget(chatBar_);
+	feedbackTimer_.setSingleShot(true);
+	feedbackTimer_.setInterval(7000);
+	connect(&feedbackTimer_, &QTimer::timeout, chatFeedback_, &QWidget::hide);
+	connect(chatInput_, &QLineEdit::returnPressed, this, &ChatDock::sendChat);
+	connect(&ChatManager::instance(), &ChatManager::twitchActionDone, this, [this](bool ok, const QString &text) {
+		if (text.isEmpty())
+			return;
+		chatFeedback_->setText(text);
+		chatFeedback_->setForegroundRole(ok ? QPalette::PlaceholderText : QPalette::BrightText);
+		chatFeedback_->setStyleSheet(ok ? QString() : QStringLiteral("color: #e05555;"));
+		chatFeedback_->show();
+		feedbackTimer_.start();
+	});
+	connect(&ChatManager::instance(), &ChatManager::twitchTokensChanged, this, &ChatDock::updateChatBar);
+	updateChatBar();
+
 	connect(searchEdit_, &QLineEdit::textChanged, view_, &ChatView::setSearch);
 	connect(view_, &ChatView::contentChanged, this, &ChatDock::updateSearchCount);
 
@@ -253,6 +297,7 @@ ChatDock::ChatDock(QWidget *parent) : QWidget(parent)
 	connect(view_, &ChatView::menuRequested, this, &ChatDock::showMenu);
 	connect(&manager, &ChatManager::deleted, view_, &ChatView::removeMessages);
 	connect(&manager, &ChatManager::stateChanged, this, &ChatDock::updateState);
+	connect(&manager, &ChatManager::stateChanged, this, &ChatDock::updateChatBar);
 	updateState(manager.state());
 
 	// Clic en un mensaje: lo destaca (reemplaza al anterior); clic en el destacado: lo quita.
@@ -276,6 +321,57 @@ ChatDock::ChatDock(QWidget *parent) : QWidget(parent)
 		else
 			mgr.feature(m);
 	});
+}
+
+void ChatDock::updateChatBar()
+{
+	if (!chatBar_)
+		return;
+	ChatManager &manager = ChatManager::instance();
+	const QStringList channels = manager.twitchChannels();
+	const QString current = chatChannel_->currentText();
+	if (channels != [this] {
+		    QStringList items;
+		    for (int i = 0; i < chatChannel_->count(); ++i)
+			    items << chatChannel_->itemText(i);
+		    return items;
+	    }()) {
+		chatChannel_->clear();
+		chatChannel_->addItems(channels);
+		const int keep = chatChannel_->findText(current);
+		chatChannel_->setCurrentIndex(keep >= 0 ? keep : 0);
+	}
+	chatChannel_->setVisible(channels.size() > 1);
+	chatBar_->setVisible(chatBox_ && !channels.isEmpty() && manager.twitchCanAct());
+}
+
+void ChatDock::sendChat()
+{
+	const QString text = chatInput_->text().trimmed();
+	const QString channel = chatChannel_->currentText();
+	if (text.isEmpty() || channel.isEmpty())
+		return;
+	const chat::twitch::Command cmd = chat::twitch::parseCommand(text);
+	if (cmd.kind == chat::twitch::Command::Invalid) {
+		// Se queda el texto para corregirlo.
+		chatFeedback_->setText(chat::translate(cmd.error, i18n::translator()));
+		chatFeedback_->setStyleSheet(QStringLiteral("color: #e05555;"));
+		chatFeedback_->show();
+		feedbackTimer_.start();
+		return;
+	}
+	ChatManager::instance().twitchAction(channel, text);
+	chatInput_->clear();
+}
+
+void ChatDock::replyTo(const QJsonObject &message)
+{
+	const int index = chatChannel_->findText(message.value("channel").toString().toLower());
+	if (index >= 0)
+		chatChannel_->setCurrentIndex(index);
+	chatInput_->setText("@" + message.value("author").toString() + " ");
+	chatInput_->setFocus(Qt::OtherFocusReason);
+	chatInput_->end(false);
 }
 
 void ChatDock::keyPressEvent(QKeyEvent *event)
@@ -354,6 +450,16 @@ void ChatDock::fillGearMenu(QMenu *menu)
 	time->setCheckable(true);
 	time->setChecked(timestamps_);
 	connect(time, &QAction::toggled, this, [this](bool on) { setShowTimestamps(on); });
+	QAction *chatBox = menu->addAction(i18n::tr("Dock.Menu.TwitchChatBox"));
+	chatBox->setCheckable(true);
+	chatBox->setChecked(chatBox_);
+	connect(chatBox, &QAction::toggled, this, [this](bool on) {
+		chatBox_ = on;
+		QJsonObject prefs = ui::loadDockPrefs();
+		prefs.insert("twitchChatBox", on);
+		ui::saveDockPrefs(prefs);
+		updateChatBar();
+	});
 	QMenu *size = menu->addMenu(i18n::tr("Dock.Menu.TextSize"));
 	size->addAction(i18n::tr("Dock.Bigger"), this, [this] { changeFont(1); });
 	size->addAction(i18n::tr("Dock.Smaller"), this, [this] { changeFont(-1); });
@@ -394,6 +500,36 @@ void ChatDock::showMenu(const QJsonObject &message, const QPoint &globalPos)
 		QAction *hideUser = menu.addAction(i18n::tr("Dock.Menu.HideUser").arg(author), this,
 						   [message] { ChatManager::instance().hideUser(message); });
 		hideUser->setEnabled(!author.isEmpty());
+		if (message.value("platform").toString() == "twitch" && manager.twitchCanAct() && !author.isEmpty()) {
+			menu.addSeparator();
+			QMenu *mod = menu.addMenu(i18n::tr("Dock.Mod.Menu").arg(author));
+			mod->addAction(i18n::tr("Dock.Mod.Reply"), this, [this, message] { replyTo(message); });
+			mod->addSeparator();
+			const bool isOwner = message.value("badges").toArray().contains(QJsonValue("owner"));
+			QAction *del = mod->addAction(i18n::tr("Dock.Mod.Delete"), this, [message] {
+				ChatManager::instance().twitchModerate(message, "delete");
+			});
+			// Solo mensajes de chat de verdad (los avisos de suscripción, seguidores, etc. no se borran).
+			del->setEnabled(message.value("kind").toString() != "highlight" &&
+					!message.value("authorId").toString().isEmpty());
+			QMenu *timeout = mod->addMenu(i18n::tr("Dock.Mod.Timeout"));
+			for (int seconds : {60, 600, 3600, 86400})
+				timeout->addAction(chat::twitch::formatDuration(seconds), this, [message, seconds] {
+					ChatManager::instance().twitchModerate(message, "timeout", seconds);
+				});
+			timeout->setEnabled(!isOwner);
+			QAction *ban = mod->addAction(i18n::tr("Dock.Mod.Ban"), this, [this, message] {
+				const auto answer = QMessageBox::question(
+					this, i18n::tr("Dock.Mod.Ban"),
+					i18n::tr("Dock.Mod.BanConfirm").arg(message.value("author").toString()),
+					QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+				if (answer == QMessageBox::Yes)
+					ChatManager::instance().twitchModerate(message, "ban");
+			});
+			ban->setEnabled(!isOwner);
+			mod->addAction(i18n::tr("Dock.Mod.Unban"), this,
+				       [message] { ChatManager::instance().twitchModerate(message, "unban"); });
+		}
 		menu.addSeparator();
 		menu.addAction(i18n::tr("Dock.Menu.CopyMessage"), this,
 			       [message] { QGuiApplication::clipboard()->setText(chat::plainText(message)); });

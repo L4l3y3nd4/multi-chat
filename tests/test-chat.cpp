@@ -1629,6 +1629,50 @@ private slots:
 		QVERIFY(t.scopes.contains("channel:read:redemptions"));
 	}
 
+	void twitchCommands()
+	{
+		using twitch::Command;
+		Command c = twitch::parseCommand("  hola chat  ");
+		QCOMPARE(c.kind, Command::Chat);
+		QCOMPARE(c.text, QString("hola chat"));
+		QCOMPARE(twitch::parseCommand("!discord").kind, Command::Chat);
+
+		c = twitch::parseCommand("/ban @Troll spam de enlaces");
+		QCOMPARE(c.kind, Command::Ban);
+		QCOMPARE(c.user, QString("troll"));
+		QCOMPARE(c.reason, QString("spam de enlaces"));
+
+		c = twitch::parseCommand("/timeout troll 1h por pesado");
+		QCOMPARE(c.kind, Command::Timeout);
+		QCOMPARE(c.seconds, 3600);
+		QCOMPARE(c.reason, QString("por pesado"));
+		c = twitch::parseCommand("/to troll");
+		QCOMPARE(c.seconds, 600);
+		c = twitch::parseCommand("/timeout troll 90");
+		QCOMPARE(c.seconds, 90);
+		QCOMPARE(twitch::parseCommand("/untimeout troll").kind, Command::Unban);
+		QCOMPARE(twitch::parseCommand("/unban troll").kind, Command::Unban);
+
+		c = twitch::parseCommand("/ban");
+		QCOMPARE(c.kind, Command::Invalid);
+		QCOMPARE(chat::translate(c.error), QString("Missing the user: /ban user"));
+		c = twitch::parseCommand("/me baila");
+		QCOMPARE(c.kind, Command::Invalid);
+		QCOMPARE(chat::translate(c.error), QString("/me is not available here. Use /ban, /timeout or /unban."));
+		QCOMPARE(twitch::parseCommand("   ").kind, Command::Invalid);
+
+		QCOMPARE(twitch::parseDuration("10m"), 600);
+		QCOMPARE(twitch::parseDuration("2D"), 172800);
+		QCOMPARE(twitch::parseDuration("99w"), 1209600); // tope de Twitch
+		QCOMPARE(twitch::parseDuration("motivo"), 0);
+		QCOMPARE(twitch::formatDuration(60), QString("1 min"));
+		QCOMPARE(twitch::formatDuration(3600), QString("1 h"));
+		QCOMPARE(twitch::formatDuration(86400), QString("1 d"));
+		QCOMPARE(twitch::requiredScope(Command::Chat), QString("user:write:chat"));
+		QCOMPARE(twitch::requiredScope(Command::Timeout), QString("moderator:manage:banned_users"));
+		QCOMPARE(twitch::requiredScope(Command::Delete), QString("moderator:manage:chat_messages"));
+	}
+
 	void twitchModeration()
 	{
 		// CLEARMSG: one message by the IRC id that PRIVMSG stored as the message id.

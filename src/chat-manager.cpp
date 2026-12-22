@@ -1,5 +1,6 @@
 #include "chat-manager.hpp"
 #include "platforms-registry.hpp"
+#include "chat/platforms.hpp"
 
 #include <QDateTime>
 #include <QPointer>
@@ -152,10 +153,93 @@ void ChatManager::setTwitchSetting(const QString &key, const QString &value)
 	else
 		config_.insert(key, clean);
 	save();
+	emit twitchTokensChanged();
 	for (auto &s : sources_)
 		if (s->info.platform == "twitch" && s->connector)
 			disconnectSource(*s);
 	tick();
+}
+
+void ChatManager::storeTwitchTokens(const QString &token, const QString &refresh)
+{
+	if (token.isEmpty())
+		return;
+	config_.insert("twitchToken", token);
+	if (!refresh.isEmpty())
+		config_.insert("twitchRefreshToken", refresh);
+	save();
+	log(false, "Twitch token renewed");
+	emit twitchTokensChanged();
+}
+
+QStringList ChatManager::twitchChannels() const
+{
+	QStringList out;
+	for (const auto &s : sources_)
+		if (s->info.platform == "twitch" && !out.contains(s->info.channel.toLower()))
+			out << s->info.channel.toLower();
+	return out;
+}
+
+bool ChatManager::twitchCanAct() const
+{
+	return !twitchToken().isEmpty() || !twitchSetting("twitchRefreshToken").isEmpty();
+}
+
+void ChatManager::twitchAction(const QString &channel, const QString &input)
+{
+	const chat::twitch::Command cmd = chat::twitch::parseCommand(input);
+	if (cmd.kind == chat::twitch::Command::Invalid) {
+		if (!cmd.error.key.isEmpty())
+			emit twitchActionDone(false, chat::translate(cmd.error, env_.translate));
+		return;
+	}
+	runTwitchAction(channel, QVariant::fromValue(cmd), QString(), QString());
+}
+
+void ChatManager::twitchModerate(const QJsonObject &message, const QString &action, int seconds)
+{
+	chat::twitch::Command cmd;
+	cmd.user = message.value("author").toString();
+	if (action == "delete")
+		cmd.kind = chat::twitch::Command::Delete;
+	else if (action == "ban")
+		cmd.kind = chat::twitch::Command::Ban;
+	else if (action == "unban")
+		cmd.kind = chat::twitch::Command::Unban;
+	else if (action == "timeout") {
+		cmd.kind = chat::twitch::Command::Timeout;
+		cmd.seconds = seconds > 0 ? seconds : 600;
+	} else
+		return;
+	runTwitchAction(message.value("channel").toString(), QVariant::fromValue(cmd),
+			message.value("authorId").toString(), message.value("id").toString());
+}
+
+void ChatManager::runTwitchAction(const QString &channel, const QVariant &command, const QString &userId,
+				  const QString &messageId)
+{
+	const chat::twitch::ActionAuth auth{twitchToken(), twitchSetting("twitchRefreshToken"),
+					    twitchSetting("twitchClientId"), twitchSetting("twitchClientSecret")};
+	const auto cmd = command.value<chat::twitch::Command>();
+	QPointer<ChatManager> self(this);
+	pool_.start([self, auth, channel, cmd, userId, messageId] {
+		const chat::twitch::ActionResult r = chat::twitch::runAction(auth, channel, cmd, userId, messageId);
+		QMetaObject::invokeMethod(
+			self,
+			[self, r] {
+				if (!self)
+					return;
+				if (!r.newToken.isEmpty())
+					self->storeTwitchTokens(r.newToken, r.newRefreshToken);
+				const QString text =
+					r.message.key.isEmpty() ? QString() : chat::translate(r.message, self->env_.translate);
+				if (!r.ok)
+					self->log(false, "[twitch] " + chat::translate(r.message));
+				emit self->twitchActionDone(r.ok, text);
+			},
+			Qt::QueuedConnection);
+	});
 }
 
 void ChatManager::adoptLegacyPreview(bool legacyPreview)
@@ -459,14 +543,8 @@ void ChatManager::connectSource(Source &s)
 			QMetaObject::invokeMethod(
 				self,
 				[self, token, refresh] {
-					if (!self || token.isEmpty())
-						return;
-					self->config_.insert("twitchToken", token);
-					if (!refresh.isEmpty())
-						self->config_.insert("twitchRefreshToken", refresh);
-					self->save();
-					self->log(false, "Twitch token renewed");
-					emit self->twitchTokensChanged();
+					if (self)
+						self->storeTwitchTokens(token, refresh);
 				},
 				Qt::QueuedConnection);
 		};
