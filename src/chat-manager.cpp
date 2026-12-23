@@ -485,6 +485,19 @@ void ChatManager::reshowLast()
 
 void ChatManager::receive(QJsonObject object)
 {
+	if (object.value("type").toString() == "viewers") {
+		if (Source *src = find(object.value("source").toString(), 0)) {
+			const int viewers = object.value("viewers").toInt(-1);
+			if (viewers >= 0 && viewers != src->viewers) {
+				src->viewers = viewers;
+				src->liveViewersAt = now();
+				publishState();
+			} else if (viewers >= 0) {
+				src->liveViewersAt = now();
+			}
+		}
+		return;
+	}
 	if (chat::isDeletion(object)) {
 		applyDeletion(object);
 		return;
@@ -674,8 +687,25 @@ void ChatManager::tick()
 							return;
 						if (Source *src = self->find(info.key, 0)) {
 							src->checking = false;
-							src->live = r.live;
-							src->viewers = r.live == 1 ? r.viewers : -1;
+							const qint64 at = self->now();
+							const bool realtime = at - src->liveViewersAt < 90000;
+							if (r.live == -1 && src->live == 1 &&
+							    (realtime || at - src->lastLiveOk < 180000)) {
+								// Una consulta fallida (TikTok la bloquea a ratos) no borra
+								// un directo que seguía en vivo ni sus espectadores.
+							} else {
+								src->live = r.live;
+								if (r.live == 1) {
+									src->lastLiveOk = at;
+									// El recuento en tiempo real manda; si no, el de la consulta.
+									if (!realtime && r.viewers >= 0)
+										src->viewers = r.viewers;
+									else if (src->viewers < 0)
+										src->viewers = r.viewers;
+								} else {
+									src->viewers = -1;
+								}
+							}
 							if (src->info.platform == "youtube" && !src->info.videoFixed)
 								src->info.extra = r.videoId;
 							self->tick();

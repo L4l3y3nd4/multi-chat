@@ -443,6 +443,52 @@ QJsonObject toMessage(const IrcMessage &msg, const QString &channel, const Badge
 			const QString who = raider.isEmpty() ? author : raider;
 			o.systemText = viewers == "1" ? Text{"Event.RaidOne", {who}}
 						      : Text{"Event.Raid", {who, viewers}};
+		} else if (msgId == "giftpaidupgrade" || msgId == "anongiftpaidupgrade") {
+			const QString sender = msg.tags.value("msg-param-sender-name");
+			o.systemText = sender.isEmpty() || msgId == "anongiftpaidupgrade"
+					       ? Text{"Event.GiftUpgradeAnon", {author}}
+					       : Text{"Event.GiftUpgrade", {author, sender}};
+		} else if (msgId == "primepaidupgrade") {
+			o.systemText = Text{"Event.PrimeUpgrade", {author}};
+		} else if (msgId == "standardpayforward" || msgId == "communitypayforward") {
+			const QString prior = msg.tags.value("msg-param-prior-gifter-display-name");
+			o.systemText = msgId == "communitypayforward" || prior.isEmpty()
+					       ? Text{"Event.PayForwardCommunity", {author}}
+					       : Text{"Event.PayForward", {author, prior}};
+		} else if (msgId == "bitsbadgetier" && !msg.tags.value("msg-param-threshold").isEmpty()) {
+			o.systemText = Text{"Event.BitsBadge", {author, msg.tags.value("msg-param-threshold")}};
+		} else if (msgId == "viewermilestone" && msg.tags.value("msg-param-category") == "watch-streak" &&
+			   !msg.tags.value("msg-param-value").isEmpty()) {
+			o.systemText = Text{"Event.WatchStreak", {author, msg.tags.value("msg-param-value")}};
+		} else if (msgId == "charitydonation") {
+			bool ok = false;
+			const double minor = msg.tags.value("msg-param-donation-amount").toDouble(&ok);
+			const int exponent = msg.tags.value("msg-param-exponent").toInt();
+			if (ok) {
+				double value = minor;
+				for (int i = 0; i < exponent; ++i)
+					value /= 10.0;
+				o.amount = QString::number(value, 'f', exponent > 0 ? exponent : 0) + " " +
+					   msg.tags.value("msg-param-donation-currency");
+			}
+			o.systemText = Text{"Event.Charity", {author, msg.tags.value("msg-param-charity-name")}};
+		} else if (msgId == "onetapgiftredeemed" || msgId == "onetapstreakstarted" ||
+			   msgId == "onetapstreakexpired") {
+			// Combos de bits: el texto de Twitch ya es claro; se marca como bits si dice cuántos.
+			const QString bits = msg.tags.value("msg-param-bits-spent");
+			if (!bits.isEmpty())
+				o.amount = bits + " bits";
+		}
+		// Nivel de la suscripción (sub, resub, regalos): Prime, nivel 2 o nivel 3.
+		const QString plan = msg.tags.value("msg-param-sub-plan");
+		if (o.amount.isEmpty() && (msgId == "sub" || msgId == "resub" || msgId == "subgift" ||
+					   msgId == "anonsubgift" || msgId == "submysterygift" || msgId == "anonsubmysterygift")) {
+			if (plan == "Prime")
+				o.amount = QStringLiteral("Prime");
+			else if (plan == "2000")
+				o.amount = QStringLiteral("Tier 2");
+			else if (plan == "3000")
+				o.amount = QStringLiteral("Tier 3");
 		}
 		if (msg.tags.value("msg-id") == "announcement")
 			o.accent = announcementColor(msg.tags.value("msg-param-color"));
@@ -476,6 +522,21 @@ QJsonObject eventSubMessage(const QJsonObject &message, const QString &channel)
 	const QJsonObject payload = message.value("payload").toObject();
 	const QString type = payload.value("subscription").toObject().value("type").toString();
 	const QJsonObject event = payload.value("event").toObject();
+	if (type == "channel.hype_train.begin" || type == "channel.hype_train.end") {
+		MessageOptions h;
+		h.kind = "highlight";
+		h.id = event.value("id").toString() + (type.endsWith("begin") ? "-begin" : "-end");
+		const QString level = QString::number(std::max(1, event.value("level").toInt(1)));
+		h.systemText = type.endsWith("begin") ? Text{"Event.HypeTrainStart", {level}}
+						      : Text{"Event.HypeTrainEnd", {level}};
+		const int total = event.value("total").toInt();
+		if (total > 0)
+			h.amount = QString::number(total) + " pts";
+		QString name = event.value("broadcaster_user_name").toString();
+		if (name.isEmpty())
+			name = channel;
+		return makeMessage("twitch", channel, name, QJsonArray(), h);
+	}
 	QString author = event.value("user_name").toString();
 	if (author.isEmpty())
 		author = event.value("user_login").toString();
@@ -1153,6 +1214,7 @@ private:
 			struct Sub {
 				const char *type, *version, *scope;
 				bool needsBroadcaster;
+				bool optional = false; // sin el permiso no se avisa: es un extra
 			};
 			const Sub subs[] = {
 				{"channel.follow", "2", "moderator:read:followers", false},
@@ -1160,12 +1222,16 @@ private:
 				 true},
 				{"channel.channel_points_automatic_reward_redemption.add", "2",
 				 "channel:read:redemptions", true},
+				{"channel.hype_train.begin", "2", "channel:read:hype_train", true, true},
+				{"channel.hype_train.end", "2", "channel:read:hype_train", true, true},
 			};
 			QStringList missing;
 			bool rewards = false;
 			for (const Sub &sub : subs) {
 				if (!token_.scopes.contains(sub.scope) ||
 				    (sub.needsBroadcaster && token_.userId != broadcasterId_)) {
+					if (sub.optional)
+						continue;
 					if (!missing.contains(sub.scope))
 						missing << sub.scope;
 					continue;
@@ -1183,9 +1249,9 @@ private:
 						      QJsonDocument(body).toJson(QJsonDocument::Compact).toStdString(),
 						      helixHeaders());
 				if (res.ok() || res.status == 409) {
-					if (sub.needsBroadcaster)
+					if (QString(sub.type).contains("reward_redemption"))
 						rewards = true;
-				} else if (!missing.contains(sub.scope)) {
+				} else if (!sub.optional && !missing.contains(sub.scope)) {
 					missing << sub.scope;
 				}
 			}

@@ -39,6 +39,8 @@ public:
 		quint64 generation = 0; // descarta avisos de conectores ya parados
 		qint64 nextCheck = 0;
 		bool checking = false;
+		qint64 lastLiveOk = 0;    // última consulta que dijo «en vivo»
+		qint64 liveViewersAt = 0; // último recuento en tiempo real del conector (TikTok)
 	};
 
 	// Everything the manager needs from outside: OBS in the plugin (see plugin-main.cpp), fakes in

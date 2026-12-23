@@ -3,6 +3,18 @@
 Each `## <version>` section becomes the description of that release, and the plugin's updater shows
 its items before installing (the Spanish ones when OBS is in Spanish, the English ones otherwise).
 
+## 2.6.0.3
+
+### Español
+
+- **Contador de espectadores:** los de TikTok ya no desaparecen cuando TikTok bloquea un momento la consulta; además se cuentan en tiempo real desde la conexión del directo.
+- **Twitch, más avisos:** nivel de la suscripción (Prime, Tier 2, Tier 3), quien sigue con una suscripción regalada o pasa de Prime a pago, quien devuelve el favor de un regalo, insignias de bits, rachas de directos vistos, donaciones benéficas y, con el permiso channel:read:hype_train en el token, el inicio y el final del Hype Train.
+
+### English
+
+- **Viewer count:** TikTok viewers no longer vanish when TikTok briefly blocks the lookup; they are also counted in real time from the live connection.
+- **Twitch, more alerts:** sub tier (Prime, Tier 2, Tier 3), gift-sub and Prime upgrades, pay-it-forward, bits badges, watch streaks, charity donations and, with channel:read:hype_train in the token, Hype Train start and end.
+
 ## 2.6.0.2
 
 ### Español

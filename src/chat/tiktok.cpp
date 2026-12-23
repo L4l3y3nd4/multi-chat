@@ -354,6 +354,16 @@ QJsonObject envelopeMessage(QByteArrayView data, const QString &channel)
 
 } // namespace
 
+int roomViewers(QByteArrayView data)
+{
+	// WebcastRoomUserSeqMessage: 3 = espectadores ahora mismo.
+	Proto p(data);
+	while (p.next())
+		if (p.field() == 3)
+			return int(std::min<quint64>(p.varint(), 100000000));
+	return -1;
+}
+
 QJsonObject toMessage(const Event &event, const QString &channel)
 {
 	if (event.method == "WebcastChatMessage")
@@ -595,6 +605,13 @@ protected:
 			for (const Event &e : r.events) {
 				if (e.method == "WebcastControlMessage" && streamEnded(e.payload))
 					throw ChatError(Text{"Error.LiveEnded", {}});
+				if (e.method == "WebcastRoomUserSeqMessage") {
+					// Espectadores en tiempo real, sin depender de la consulta periódica.
+					const int viewers = roomViewers(e.payload);
+					if (viewers >= 0)
+						post_(QJsonObject{{"type", "viewers"}, {"viewers", viewers}});
+					continue;
+				}
 				QJsonObject m = toMessage(e, source_.channel);
 				if (m.isEmpty())
 					continue;

@@ -725,6 +725,66 @@ private slots:
 		QVERIFY(!writeJsonObject(QString(), QJsonObject{{"a", 1}}));
 	}
 
+	void viewersSurviveFailedChecks()
+	{
+		// TikTok bloquea a ratos la consulta: un fallo no debe borrar los espectadores de un directo.
+		auto result = std::make_shared<chat::LiveResult>();
+		result->live = 1;
+		result->viewers = 40;
+		ChatManager::Environment env;
+		env.store = ConfigStore(configPath());
+		auto connectors = connectors_;
+		env.createConnector = [connectors](const chat::SourceInfo &source, chat::Connector::PostFn post,
+						   chat::Connector::ReportFn report) {
+			auto c = std::make_shared<FakeConnector>(source, std::move(post), std::move(report));
+			(*connectors)[source.key] = c;
+			return std::shared_ptr<chat::Connector>(c);
+		};
+		env.checkLive = [result](const chat::SourceInfo &) { return *result; };
+		auto clock = clock_;
+		env.clock = [clock] { return *clock; };
+		manager_ = std::make_unique<ChatManager>(std::move(env));
+		ChatManager &m = *manager_;
+		QVERIFY(m.configure({{"https://www.tiktok.com/@laleyenda", true}}, ChatManager::Mode::Auto).isEmpty());
+		const QString key = m.state().value("sources").toArray().at(0).toObject().value("key").toString();
+		QVERIFY(key.startsWith("tiktok"));
+
+		auto viewersNow = [&m] { return m.state().value("viewers").toInt(-1); };
+		auto check = [&m, this](qint64 advance) {
+			*clock_ += advance;
+			m.refresh();
+			QTRY_VERIFY(!m.state().value("sources").toArray().isEmpty());
+			QTest::qWait(50); // la consulta corre en el grupo de hilos
+			QCoreApplication::processEvents();
+		};
+		check(0);
+		QTRY_COMPARE(viewersNow(), 40);
+
+		*result = chat::LiveResult{}; // falla: live = -1
+		check(70000);
+		QCOMPARE(viewersNow(), 40);
+		QTRY_VERIFY(connectors_->count(key)); // sigue conectado
+
+		// El recuento en tiempo real del conector manda.
+		deliver(key, QJsonObject{{"type", "viewers"}, {"viewers", 55}});
+		QCOMPARE(viewersNow(), 55);
+		result->live = 1;
+		result->viewers = 41; // la consulta va con retraso: no pisa el de tiempo real
+		check(70000);
+		QCOMPARE(viewersNow(), 55);
+
+		// Fallando mucho rato y sin recuento en tiempo real, ya no se sabe.
+		*result = chat::LiveResult{};
+		check(200000);
+		check(200000);
+		QTRY_COMPARE(viewersNow(), -1);
+
+		// Terminó el directo: fuera.
+		result->live = 0;
+		check(70000);
+		QTRY_COMPARE(viewersNow(), -1);
+	}
+
 	void saveFailureIsLogged()
 	{
 		ChatManager::Environment env;

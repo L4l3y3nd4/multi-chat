@@ -1847,6 +1847,63 @@ private slots:
 			 QString("Raider is raiding with 42 viewers"));
 	}
 
+	void twitchMoreEvents()
+	{
+		auto irc = [](const QString &tags) {
+			return twitch::toMessage(twitch::parseIrc("@" + tags + " :tmi.twitch.tv USERNOTICE #c"), "c");
+		};
+		QCOMPARE(irc("display-name=Fan;msg-id=sub;msg-param-cumulative-months=1;msg-param-sub-plan=Prime;system-msg=x")
+				 ["amount"].toString(),
+			 QString("Prime"));
+		QCOMPARE(irc("display-name=Fan;msg-id=resub;msg-param-cumulative-months=4;msg-param-sub-plan=3000;system-msg=x")
+				 ["amount"].toString(),
+			 QString("Tier 3"));
+		QCOMPARE(irc("display-name=Fan;msg-id=giftpaidupgrade;msg-param-sender-name=Bo;system-msg=x")["system"].toString(),
+			 QString("Fan is continuing the gift sub they got from Bo"));
+		QCOMPARE(irc("display-name=Fan;msg-id=anongiftpaidupgrade;system-msg=x")["system"].toString(),
+			 QString("Fan is continuing the gift sub they got"));
+		QCOMPARE(irc("display-name=Fan;msg-id=primepaidupgrade;system-msg=x")["system"].toString(),
+			 QString("Fan converted from Prime to a paid sub"));
+		QCOMPARE(irc("display-name=Fan;msg-id=communitypayforward;system-msg=x")["system"].toString(),
+			 QString("Fan is paying it forward to the community"));
+		QCOMPARE(irc("display-name=Fan;msg-id=standardpayforward;msg-param-prior-gifter-display-name=Bo;system-msg=x")
+				 ["system"].toString(),
+			 QString("Fan is paying forward the gift from Bo"));
+		QCOMPARE(irc("display-name=Fan;msg-id=bitsbadgetier;msg-param-threshold=1000;system-msg=x")["system"].toString(),
+			 QString("Fan unlocked the 1000 bits badge"));
+		QCOMPARE(irc("display-name=Fan;msg-id=viewermilestone;msg-param-category=watch-streak;msg-param-value=7;system-msg=x")
+				 ["system"].toString(),
+			 QString("Fan watched 7 streams in a row"));
+		const QJsonObject charity = irc("display-name=Fan;msg-id=charitydonation;msg-param-donation-amount=500;"
+						"msg-param-exponent=2;msg-param-donation-currency=USD;msg-param-charity-name=Cruz\\sRoja;system-msg=x");
+		QCOMPARE(charity["system"].toString(), QString("Fan donated to Cruz Roja"));
+		QCOMPARE(charity["amount"].toString(), QString("5.00 USD"));
+		// Uno desconocido sigue con el texto de Twitch.
+		QCOMPARE(irc("display-name=Fan;msg-id=nuevo;system-msg=Algo\\snuevo")["system"].toString(), QString("Algo nuevo"));
+
+		auto hype = [](const char *type, int level) {
+			return twitch::eventSubMessage(
+				QJsonObject{{"metadata", QJsonObject{{"message_type", "notification"}, {"message_id", "h"}}},
+					    {"payload", QJsonObject{{"subscription", QJsonObject{{"type", type}}},
+								    {"event", QJsonObject{{"id", "t1"},
+											  {"broadcaster_user_name", "LaLeyenda115"},
+											  {"level", level},
+											  {"total", 1500}}}}}},
+				"laleyenda115");
+		};
+		QCOMPARE(hype("channel.hype_train.begin", 1)["system"].toString(), QString("A Hype Train started! Level 1"));
+		QCOMPARE(hype("channel.hype_train.end", 3)["system"].toString(), QString("The Hype Train ended at level 3"));
+		QCOMPARE(hype("channel.hype_train.end", 3)["amount"].toString(), QString("1500 pts"));
+	}
+
+	void tiktokRoomViewers()
+	{
+		using tiktok::ProtoWriter;
+		QCOMPARE(tiktok::roomViewers(ProtoWriter().bytes(2, "x").varint(3, 87).data()), 87);
+		QCOMPARE(tiktok::roomViewers(ProtoWriter().varint(3, 0).data()), 0);
+		QCOMPARE(tiktok::roomViewers(QByteArray()), -1);
+	}
+
 	void twitchEventSub()
 	{
 		auto notification = [](const char *type, const QJsonObject &event) {

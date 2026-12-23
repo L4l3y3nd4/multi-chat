@@ -269,6 +269,8 @@ std::shared_ptr<Connector> create(const SourceInfo &source, Connector::PostFn po
 } // namespace youtube
 
 namespace tiktok {
+// Espectadores de un WebcastRoomUserSeqMessage; -1 si no viene.
+int roomViewers(QByteArrayView data);
 // Lector mínimo de protobuf (formato binario de TikTok LIVE).
 class Proto {
 public:
