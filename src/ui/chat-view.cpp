@@ -144,12 +144,13 @@ ChatView::ChatView(QWidget *parent) : QTextBrowser(parent)
 	featuredBar_->hide();
 	connect(featuredPause_, &QToolButton::clicked, this, [this](bool on) { emit featuredPauseClicked(on); });
 	connect(remove, &QToolButton::clicked, this, &ChatView::featuredRemoveClicked);
+	// El botón para volver al último mensaje sale siempre que se está más arriba, con o sin nuevos.
 	connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
-		if (unread_ > 0 && isAtBottom()) {
+		if (unread_ > 0 && isAtBottom())
 			unread_ = 0;
-			updatePill();
-		}
+		updatePill();
 	});
+	connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this] { updatePill(); });
 }
 
 bool ChatView::isAtBottom() const
@@ -167,11 +168,15 @@ void ChatView::scrollToBottom()
 
 void ChatView::updatePill()
 {
-	if (unread_ <= 0) {
+	const QScrollBar *bar = verticalScrollBar();
+	// Un poco de margen para que no parpadee al llegar justo al final.
+	const bool scrolledUp = bar->maximum() - bar->value() > 40;
+	if (unread_ <= 0 && !scrolledUp) {
 		pill_->hide();
 		return;
 	}
-	const QString text = i18n::tr("Dock.NewMessages").arg(unread_);
+	const QString text = unread_ > 0 ? i18n::tr("Dock.NewMessages").arg(unread_) : i18n::tr("Dock.JumpToLatest");
+	pill_->setToolTip(i18n::tr("Dock.JumpToLatest.Tip"));
 	pill_->setText(text);
 	pill_->setAccessibleName(text);
 	pill_->adjustSize();

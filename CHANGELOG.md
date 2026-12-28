@@ -3,6 +3,16 @@
 Each `## <version>` section becomes the description of that release, and the plugin's updater shows
 its items before installing (the Spanish ones when OBS is in Spanish, the English ones otherwise).
 
+## 2.6.0.4
+
+### Español
+
+- **Ir al último mensaje:** al subir en el chat del panel aparece siempre el botón «↓ Ir al último» (o «↓ N nuevos» si llegaron mensajes) para volver abajo de un clic. La tecla Fin también lo hace.
+
+### English
+
+- **Jump to the latest message:** scrolling up in the dock chat always shows a "↓ Latest" button (or "↓ N new" when messages arrived) to go back down in one click. The End key does it too.
+
 ## 2.6.0.3
 
 ### Español
