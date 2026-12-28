@@ -3,6 +3,16 @@
 Each `## <version>` section becomes the description of that release, and the plugin's updater shows
 its items before installing (the Spanish ones when OBS is in Spanish, the English ones otherwise).
 
+## 2.6.0.5
+
+### Español
+
+- **Controles de voz en el panel:** con la voz encendida, tres botones arriba del chat: repetir el último mensaje leído, saltar el que se está leyendo y parar la voz vaciando la cola. Con clic derecho en cualquier mensaje, «Leer en voz alta».
+
+### English
+
+- **Voice controls in the dock:** with the voice on, three buttons above the chat: read the last message again, skip the one being read, and stop the voice emptying the queue. Right-click any message for "Read aloud".
+
 ## 2.6.0.4
 
 ### Español

@@ -76,6 +76,7 @@ private:
 	QTimer undoTimer_;
 	QSet<QString> hidden_;
 	int fontSize_ = 11;
+	QList<QToolButton *> voiceButtons_;
 	QWidget *chatBar_ = nullptr;
 	QComboBox *chatChannel_ = nullptr;
 	QLineEdit *chatInput_ = nullptr;

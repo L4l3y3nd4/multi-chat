@@ -184,8 +184,13 @@ QJsonObject messageIdentity(const QJsonObject &message)
 	return identity;
 }
 
+// El último mensaje que se leyó o sonó (para «repetir el último»). Con sourcesMutex.
+QJsonObject lastSpoken;
+
 // featured: el mensaje lo eligió quien transmite, así que se lee aunque no sea una donación.
-void readAloud(const QJsonObject &message, bool featured = false)
+// manual: lo pidió quien transmite (repetir, leer este): sin filtros de plataforma ni de quién,
+// sin el sonido de aviso y sin la pausa entre avisos.
+void readAloud(const QJsonObject &message, bool featured = false, bool manual = false)
 {
 	if (message.value(QStringLiteral("platform")).toString() == QStringLiteral("demo") &&
 	    obs_frontend_streaming_active())
@@ -199,15 +204,24 @@ void readAloud(const QJsonObject &message, bool featured = false)
 		// The filters (platforms, blocked words, recovered messages) gate every mode: what would
 		// not be read makes no sound either.
 		tts::SpeechOptions options = s->options;
-		if (featured)
+		const QString platform = message.value(QStringLiteral("platform")).toString();
+		if (featured || manual)
 			options.supportOnly = false;
+		if (manual)
+			options.allowedPlatforms.insert(platform);
 		const QString text = tts::speechTextForMessage(message, options);
 		if (text.isEmpty())
 			continue;
-		const QString platform = message.value(QStringLiteral("platform")).toString();
-		if (!tts::voiceWhoAllows(s->settings.whoFor(platform), message))
+		if (!manual && !tts::voiceWhoAllows(s->settings.whoFor(platform), message))
 			continue;
-		const VoiceMode mode = s->settings.modeFor(platform);
+		VoiceMode mode = s->settings.modeFor(platform);
+		if (manual && mode == VoiceMode::Both)
+			mode = VoiceMode::Read; // lo pidió quien transmite: sin aviso delante
+		if (manual && mode == VoiceMode::Sound) {
+			s->engine->enqueueSound(s->sound, identity);
+			lastSpoken = message;
+			continue;
+		}
 		std::shared_ptr<const tts::PcmBuffer> sound;
 		if (mode != VoiceMode::Read) {
 			const uint64_t now = os_gettime_ns();
@@ -221,6 +235,7 @@ void readAloud(const QJsonObject &message, bool featured = false)
 			s->engine->enqueueSound(std::move(sound), identity);
 		else
 			s->engine->enqueue(text, identity, std::move(sound));
+		lastSpoken = message;
 	}
 }
 
@@ -584,6 +599,31 @@ void voice_skip_current()
 	for (VoiceSource *s : sources)
 		if (s->engine)
 			s->engine->skipCurrent();
+}
+
+void voice_replay_last()
+{
+	QJsonObject message;
+	{
+		std::lock_guard<std::mutex> lock(sourcesMutex);
+		message = lastSpoken;
+	}
+	if (!message.isEmpty())
+		readAloud(message, false, true);
+}
+
+void voice_read_message(const QJsonObject &message)
+{
+	if (!message.isEmpty())
+		readAloud(message, false, true);
+}
+
+void voice_stop_all()
+{
+	std::lock_guard<std::mutex> lock(sourcesMutex);
+	for (VoiceSource *s : sources)
+		if (s->engine)
+			s->engine->clear();
 }
 
 void voice_source_shutdown()

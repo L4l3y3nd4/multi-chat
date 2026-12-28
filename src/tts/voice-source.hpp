@@ -2,7 +2,9 @@
 
 // Fuente de audio "Multichat (voz)": lee el chat en voz alta en los tres sistemas.
 
-#include "voice-settings.hpp" // kVoiceSourceId, kVoiceSourceVersion
+#include "voice-settings.hpp"
+
+#include <QJsonObject> // kVoiceSourceId, kVoiceSourceVersion
 
 void register_voice_source();
 // Hands the settings of the voice sources saved in the loaded scenes to ChatManager, which keeps
@@ -21,5 +23,11 @@ void voice_collection_unloading();
 void voice_save_state();
 // Cuts the message being read.
 void voice_skip_current();
+// Reads again the last message that was read (or sounded), now, without the voice filters.
+void voice_replay_last();
+// Reads this message now (right-click in the dock), without the voice filters.
+void voice_read_message(const QJsonObject &message);
+// Cuts the message being read and empties the queue.
+void voice_stop_all();
 // Detiene las voces y deja de escuchar el chat. Se puede llamar más de una vez.
 void voice_source_shutdown();

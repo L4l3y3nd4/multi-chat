@@ -12,6 +12,7 @@
 #include "../chat/message.hpp"
 #include "../chat/platforms.hpp"
 #include "../updater.hpp"
+#include "../tts/voice-source.hpp"
 
 #include <obs-module.h>
 #include <plugin-support.h>
@@ -105,6 +106,17 @@ ChatDock::ChatDock(QWidget *parent) : QWidget(parent)
 	button("text-smaller", "Dock.Smaller", [this] { changeFont(-1); });
 	button("text-bigger", "Dock.Bigger", [this] { changeFont(1); });
 	button("clear", "Dock.Clear", [this] { clearWithUndo(); });
+	// Voz: repetir el último, saltar el que suena y parar todo. Solo con la voz encendida.
+	voiceButtons_ = {button("voice-replay", "Dock.Voice.Replay", [] { voice_replay_last(); }),
+			 button("voice-skip", "Dock.Voice.Skip", [] { voice_skip_current(); }),
+			 button("voice-stop", "Dock.Voice.Stop", [] { voice_stop_all(); })};
+	auto syncVoiceButtons = [this] {
+		const bool on = ChatManager::instance().voiceSettings().enabled;
+		for (QToolButton *b : std::as_const(voiceButtons_))
+			b->setVisible(on);
+	};
+	syncVoiceButtons();
+	connect(&ChatManager::instance(), &ChatManager::voiceSettingsChanged, this, syncVoiceButtons);
 	// The gear opens a menu (rebuilt every time, so the ticks are current): settings and the
 	// actions that do not deserve a button of their own.
 	QToolButton *gear = button("settings", "Dock.Settings", [] {});
@@ -526,6 +538,8 @@ void ChatDock::showMenu(const QJsonObject &message, const QPoint &globalPos)
 		QAction *hideUser = menu.addAction(i18n::tr("Dock.Menu.HideUser").arg(author), this,
 						   [message] { ChatManager::instance().hideUser(message); });
 		hideUser->setEnabled(!author.isEmpty());
+		if (manager.voiceSettings().enabled)
+			menu.addAction(i18n::tr("Dock.Voice.ReadThis"), this, [message] { voice_read_message(message); });
 		if (message.value("platform").toString() == "twitch" && manager.twitchCanAct() && !author.isEmpty()) {
 			menu.addSeparator();
 			QMenu *mod = menu.addMenu(i18n::tr("Dock.Mod.Menu").arg(author));
